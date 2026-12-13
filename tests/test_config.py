@@ -124,7 +124,12 @@ class TestSaving:
             fp.write("half a")
             raise ValueError("cannot serialize")
 
-        monkeypatch.setattr(namespace["tomlkit"], "dump", dump_that_breaks)
+        # Patch this module's own binding, not the tomlkit in sys.modules: that one may
+        # be a MagicMock other test modules share, and undoing a setattr on a mock
+        # deletes the attribute for good (AttributeError: dump in test_gui_builds).
+        fake_tomlkit = MagicMock()
+        fake_tomlkit.dump = dump_that_breaks
+        monkeypatch.setitem(namespace, "tomlkit", fake_tomlkit)
         cfg = VideodlConfig.__new__(VideodlConfig)
         cfg.config = {}
 

@@ -99,7 +99,7 @@ from utils.sys_utils import APP_VERSION, PLATFORM, get_default_download_path
 from videodl_logger import get_log_dir
 
 if TYPE_CHECKING:
-    from flet import Event, Page
+    from flet import Page
 
 
 logger = logging.getLogger("videodl")
@@ -493,7 +493,6 @@ class VideodlApp:
                 on_change=self._timecode_change,
                 border_color=border_color,
                 counter_style=TextStyle(size=0, color=DISABLED_COLOR),
-                on_focus=self._textfield_focus,
             )
 
         self.start_checkbox = Checkbox(
@@ -1466,9 +1465,6 @@ class VideodlApp:
         else:
             self._enable_download_button()
         self.page.update()
-
-    def _textfield_focus(self, e: Event[TextField]):
-        e.control.focus()
 
     def _open_start_timer_picker(self, e):
         self._open_timer_picker("start")

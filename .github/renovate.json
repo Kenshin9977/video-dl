@@ -78,6 +78,17 @@
       "addLabels": [
         "needs review"
       ]
+    },
+    {
+      "description": "The Python the app is built with, from .python-version. A new Python minor gets a human: nothing in the PR checks runs PyInstaller, and PyInstaller lags each new Python. The release builds had no pin and picked up 3.15 the day it came out, which PyInstaller 6.19 cannot read (KeyError: 'LOAD_CONST_IMMORTAL'), so no release could be built. Run Build & Release on the branch (workflow_dispatch) before merging.",
+      "matchDepNames": [
+        "python"
+      ],
+      "groupName": "python",
+      "automerge": false,
+      "addLabels": [
+        "needs review"
+      ]
     }
   ],
   "customManagers": [

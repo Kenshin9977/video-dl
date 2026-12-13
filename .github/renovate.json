@@ -89,6 +89,13 @@
       "addLabels": [
         "needs review"
       ]
+    },
+    {
+      "description": "The JDK the APK is built with stays on the latest LTS, never a short-lived release. Java ships an LTS every two years (17, 21, 25, 29...), so only those majors are proposed.",
+      "matchDepNames": [
+        "java-jdk"
+      ],
+      "allowedVersions": "/^(17|21|25|29|33|37|41|45|49)(\\.|$)/"
     }
   ],
   "customManagers": [

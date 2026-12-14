@@ -50,6 +50,7 @@ from core.config_types import DownloadedFile
 from core.download import create_ydl, download
 from core.error_report import ErrorReport, build_error_report
 from core.progress import compute_progress, parse_quantity, parse_speed, timecodes_are_valid
+from core.size_estimate import estimate_size, format_size
 from core.update_check import LATEST_APK_URL, newer_release
 from core.ydl_opts import (
     build_av_opts,
@@ -131,6 +132,12 @@ def _aria2c_would_be_throttled(url: str | None) -> bool:
 
     host = (urlparse(url).hostname or "").lower()
     return host.endswith(("youtube.com", "youtu.be", "googlevideo.com"))
+
+
+def _format_duration(duration) -> str:
+    minutes, seconds = divmod(int(duration), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
 
 
 def _system_is_dark(page: ft.Page) -> bool:
@@ -215,7 +222,7 @@ class VideodlApp:
         self._height_collapsed = 460
         self._height_advanced = 330
         self._height_download = 120
-        self._height_preview = 28
+        self._height_preview = 78
         if not self._mobile:
             self.page.window.height = self._height_collapsed
             self.page.window.min_height = self._height_collapsed
@@ -253,13 +260,43 @@ class VideodlApp:
             if mobile
             else None,
         )
+        # The preview card: thumbnail, title, then duration and the estimated size for
+        # the options picked now. The size is recomputed from the formats already
+        # fetched whenever an option changes, without asking the site again.
         self._preview_spinner = ft.ProgressRing(width=12, height=12, stroke_width=2, visible=False)
-        self._preview_text = Text(size=12, color=Colors.ON_SURFACE_VARIANT)
+        self._preview_text = Text(size=13, weight=FontWeight.W_500, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS)
+        self._preview_meta = Text(size=12, color=Colors.ON_SURFACE_VARIANT, visible=False)
+        self._preview_thumb = ft.Container(
+            width=96,
+            height=54,
+            border_radius=6,
+            bgcolor=Colors.SURFACE_CONTAINER_HIGHEST,
+            clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+            visible=False,
+        )
         self._preview_url: str | None = None
         self._preview_timer: threading.Timer | None = None
-        self.video_preview = Row(
-            controls=[self._preview_spinner, self._preview_text],
-            spacing=6,
+        # The single video yt-dlp described for the preview, formats included.
+        self._preview_info: dict | None = None
+        self.video_preview = ft.Container(
+            content=Row(
+                controls=[
+                    self._preview_thumb,
+                    Column(
+                        controls=[
+                            Row(controls=[self._preview_spinner, self._preview_text], spacing=6),
+                            self._preview_meta,
+                        ],
+                        spacing=2,
+                        tight=True,
+                        expand=True,
+                    ),
+                ],
+                spacing=10,
+            ),
+            padding=ft.Padding.all(6),
+            border_radius=10,
+            bgcolor=Colors.SURFACE_CONTAINER_LOW,
             visible=False,
         )
         self.download_path_text = Text(
@@ -501,6 +538,7 @@ class VideodlApp:
             dense=True,
             disabled=True,
             options=[],
+            on_select=self._original_stream_change,
         )
         self.original_audio_dropdown = Dropdown(
             label=gt(GF.original_audio_placeholder),
@@ -509,6 +547,7 @@ class VideodlApp:
             dense=True,
             disabled=True,
             options=[],
+            on_select=self._original_stream_change,
         )
         self._video_formats = []
         self._audio_formats = []
@@ -1119,6 +1158,7 @@ class VideodlApp:
         # Every keystroke that forms a valid URL starts a preview, and they finish in
         # any order. Only the preview for what is in the field now may touch the UI.
         self._preview_url = url
+        self._preview_info = None
         if not url:
             self.media_link.border_color = None
             self.video_preview.visible = False
@@ -1183,6 +1223,8 @@ class VideodlApp:
                 # Single video: full extract gets title + duration + formats in one pass
                 self._preview_text.value = gt(GF.fetching_info)
                 self._preview_spinner.visible = True
+                self._preview_meta.visible = False
+                self._preview_thumb.visible = False
                 self._original_spinner.visible = True
                 self.video_preview.visible = True
                 self._safe_update()
@@ -1196,22 +1238,23 @@ class VideodlApp:
             if info is None:
                 self._hide_preview()
                 return
-            title = info.get("title", "")
-            duration = info.get("duration")
-            if duration:
-                minutes, seconds = divmod(int(duration), 60)
-                hours, minutes = divmod(minutes, 60)
-                duration_str = f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
-                self._preview_text.value = f"{title} ({duration_str})"
-            else:
-                self._preview_text.value = title
+            self._preview_text.value = info.get("title", "")
+            thumbnail = info.get("thumbnail")
+            self._preview_thumb.content = (
+                ft.Image(src=thumbnail, width=96, height=54, fit=ft.BoxFit.COVER, error_content=Icon(Icons.MOVIE))
+                if thumbnail
+                else Icon(Icons.MOVIE, color=Colors.ON_SURFACE_VARIANT)
+            )
+            self._preview_thumb.visible = True
             self._preview_spinner.visible = False
             self._original_spinner.visible = False
             self.video_preview.visible = True
+            self._preview_info = None if want_playlist else info
             formats = info.get("formats")
             if formats and not want_playlist:
                 self._populate_original_dropdowns(formats)
                 self._update_encode_indicator()
+            self._refresh_preview_meta()
         except Exception as e:
             # A link yt-dlp cannot read. Say nothing rather than leave "Fetching video
             # info..." spinning forever: the download reports the real error.
@@ -1220,6 +1263,71 @@ class VideodlApp:
                 self._hide_preview()
                 return
         self._safe_update()
+
+    def _refresh_preview_meta(self):
+        """Duration, and the size the options picked now would download."""
+        info = self._preview_info
+        parts = []
+        if info and info.get("duration"):
+            parts.append(_format_duration(info["duration"]))
+        size = self._estimated_size_text()
+        if size:
+            parts.append(size)
+        self._preview_meta.value = "  ·  ".join(parts)
+        self._preview_meta.visible = bool(parts)
+
+    def _estimated_size_text(self) -> str | None:
+        info = self._preview_info
+        if not info:
+            return None
+        audio_only = bool(self.audio_only.value)
+        acodec = self.audio_codec.value or "Auto"
+        # A lossy track turned into WAV, FLAC or ALAC grows by a factor nobody can
+        # tell in advance: better no number than a wrong one.
+        if audio_only and acodec in ("WAV", "FLAC", "ALAC"):
+            return None
+        if self.original_checkbox.value:
+            opts = build_original_opts(
+                video_id=self.original_video_dropdown.value,
+                audio_id=self.original_audio_dropdown.value,
+                audio_only=audio_only,
+            )
+            converted = False
+        else:
+            opts = build_av_opts(
+                audio_only=audio_only,
+                acodec=acodec,
+                quality=self.quality.value or "1080p",
+                framerate=self.framerate.value or "60",
+            )
+            available = {v["codec"].split(".")[0] for v in self._video_formats if v.get("codec")} or None
+            state = determine_encode_state(False, self.video_codec.value, bool(self.nle_ready.value), available)[2]
+            converted = acodec != "Auto" if audio_only else state == "reencode"
+        estimate = estimate_size(info, opts, fraction=self._cut_fraction(info.get("duration")), converted=converted)
+        return format_size(estimate) if estimate else None
+
+    def _cut_fraction(self, duration) -> float:
+        """The share of the video a start or end timecode keeps."""
+        if not duration or not self._timecodes_are_valid():
+            return 1.0
+
+        def seconds(controls) -> int:
+            h, m, sec = (int(c.value or 0) for c in controls)
+            return h * 3600 + m * 60 + sec
+
+        start = seconds(self.start_controls) if self.start_checkbox.value else 0
+        end = seconds(self.end_controls) if self.end_checkbox.value else duration
+        kept = min(end, duration) - min(start, duration)
+        return max(0.0, kept / duration) if kept > 0 else 1.0
+
+    def _preview_options_changed(self):
+        """An option that changes what gets downloaded: new size, same formats."""
+        if self._preview_info is not None:
+            self._refresh_preview_meta()
+
+    def _original_stream_change(self, e):
+        self._preview_options_changed()
+        self.page.update()
 
     def _hide_preview(self):
         self._preview_spinner.visible = False
@@ -1263,6 +1371,9 @@ class VideodlApp:
 
     def _option_change(self, e):
         self.tomlconfig.update(e.control.data, e.control.value)
+        if e.control.data in (CK_VQUALITY, CK_FRAMERATE):
+            self._preview_options_changed()
+            self.page.update()
         if e.control.data == CK_COOKIES:
             self._update_login_help_hint()
             self.page.update()
@@ -1355,12 +1466,14 @@ class VideodlApp:
         self._update_codec_tooltips()
         self._update_encode_indicator()
         self.tomlconfig.update(e.control.data, e.control.value)
+        self._preview_options_changed()
         self.page.update()
 
     def _codec_change(self, e):
         self.tomlconfig.update(e.control.data, e.control.value)
         self._update_codec_tooltips()
         self._update_encode_indicator()
+        self._preview_options_changed()
         self.page.update()
 
     def _original_change(self, e):
@@ -1374,6 +1487,7 @@ class VideodlApp:
         self._apply_original_state(original_on)
         self.tomlconfig.update(e.control.data, e.control.value)
         self._update_encode_indicator()
+        self._preview_options_changed()
         logger.debug(
             "original_change done: video_codec.disabled=%s audio_codec.disabled=%s",
             self.video_codec.disabled,
@@ -1492,6 +1606,7 @@ class VideodlApp:
         if not audio_only:
             self.song_only.value = False
         self.tomlconfig.update(e.control.data, e.control.value)
+        self._preview_options_changed()
         self.page.update()
 
     def _start_checkbox_change(self, e):
@@ -1534,6 +1649,7 @@ class VideodlApp:
             self._disable_download_button(GF.invalid_url)
         else:
             self._enable_download_button()
+        self._preview_options_changed()
         self.page.update()
 
     def _open_start_timer_picker(self, e):

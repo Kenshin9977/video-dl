@@ -257,3 +257,58 @@ class TestTheEndOfADownload:
 
         paths.reveal_file.assert_called_once_with(str(made))
         paths.open_file.assert_called_once_with(str(made))
+
+
+class TestPreviewCard:
+    """The size follows the options without asking the site again."""
+
+    def _app(self, page):
+        from tests.test_size_estimate import INFO
+
+        app = VideodlApp(page)
+        app.build_gui()
+        app.load_config()
+        app._preview_info = INFO
+        app._populate_original_dropdowns(INFO["formats"])
+        app.nle_ready.value = True
+        app.quality.value = "1080p"
+        app.audio_only.value = False
+        app._refresh_preview_meta()
+        return app
+
+    def test_duration_and_size_for_the_options_picked(self, page):
+        app = self._app(page)
+
+        assert app._preview_meta.visible
+        assert app._preview_meta.value == "1:40  ·  52 MB"
+
+    def test_changing_the_quality_updates_the_size_without_a_fetch(self, page, monkeypatch):
+        from types import SimpleNamespace
+
+        app = self._app(page)
+        monkeypatch.setattr(app, "_fetch_video_preview", lambda url: pytest.fail("fetched again"))
+
+        app.quality.value = "720p"
+        app._option_change(SimpleNamespace(control=app.quality))
+        assert app._preview_meta.value == "1:40  ·  22 MB"
+
+        app.audio_only.value = True
+        app._audio_only_checkbox_change(SimpleNamespace(control=app.audio_only))
+        assert app._preview_meta.value == "1:40  ·  ~3 MB"
+
+    def test_a_lossless_conversion_hides_the_size_rather_than_guess(self, page):
+        app = self._app(page)
+        app.audio_only.value = True
+        app.audio_codec.value = "WAV"
+
+        app._refresh_preview_meta()
+
+        assert app._preview_meta.value == "1:40"
+
+    def test_a_new_link_forgets_the_old_formats(self, page, monkeypatch):
+        app = self._app(page)
+        monkeypatch.setattr(app, "_schedule_preview", lambda url: None)
+
+        app._url_validate("https://example.com/other")
+
+        assert app._preview_info is None

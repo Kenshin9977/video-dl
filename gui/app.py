@@ -2001,6 +2001,10 @@ def _videodl_fletgui_mobile(page: Page):
     videodl_app.build_gui()
     videodl_app.load_config()
     videodl_app.check_for_update()
+    # A link shared to video-dl from another app lands in the link field (Android).
+    from gui import share_target
+
+    share_target.attach(page, videodl_app)
 
 
 def videodl_gui_android():

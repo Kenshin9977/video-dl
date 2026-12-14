@@ -1,0 +1,23 @@
+# The Android half of "share a link to video-dl". A Flet user extension: flet build
+# installs this package for the Android build only ([tool.flet.android] in the app's
+# pyproject.toml), takes the Flutter package out of its site-packages/flutter, and
+# links it into the APK like any Flutter plugin. Its manifest merges into the app's.
+#
+# The Python side, the ShareTarget service, lives in the app (gui/share_target.py),
+# so the desktop build and the tests never need this package.
+[project]
+name = "videodl-share-target"
+version = "0.1.0"
+description = "Receives text shared to video-dl from the Android share sheet."
+requires-python = ">=3.12"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+packages = ["flutter.videodl_share_target"]
+
+[tool.setuptools.package-data]
+"flutter.videodl_share_target" = ["pubspec.yaml", "lib/**", "android/**"]
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"

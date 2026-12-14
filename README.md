@@ -40,6 +40,7 @@ Every [release](https://github.com/Kenshin9977/video-dl/releases) is here. The a
 - **Videos that need a login**, using the cookies from your browser. On Windows, Chrome 127+ encrypts its cookie store so that only Chrome can read it: export a `cookies.txt` and hand it to the app, or use Firefox or Edge, which it can read directly.
 - **Subtitles**, and a proxy if you need one.
 - **Several links at a time**: queue them up with the `+` button.
+- **Share to video-dl on Android.** From the YouTube app, a browser or any app with a *Share* button, pick video-dl: it opens, or comes back to the front, with the link already in the field. Words around the link are left out.
 - Downloads run through **aria2c** over several connections, and both bars, the download and the processing one, actually move.
 - English, French and German. Light and dark.
 
@@ -48,6 +49,8 @@ Every [release](https://github.com/Kenshin9977/video-dl/releases) is here. The a
 Upstream yt-dlp from PyPI, pinned to an exact version. No fork.
 
 yt-dlp reports no progress while FFmpeg runs or while aria2c downloads. Four extensions in this repository add it (`core/ytdlp_patch.py`, `core/ffmpegfd_progress.py`, `core/aria2c_progress.py`, `core/vk_extractor.py`), on yt-dlp's own extension points. A hook that stops applying costs a progress bar, never a download. CI checks each hook against the installed yt-dlp, and the packaged binary refuses to build if one no longer applies.
+
+The Android share sheet entry is a Flet user extension, `extensions/videodl-share-target`: a small Flutter plugin that `flet build apk` links in (see `[tool.flet.android]` in `pyproject.toml`), and that hands the shared text to `gui/share_target.py`. CI reads the manifest of the built APK and fails if the entry is missing.
 
 yt-dlp bumps are opened, tested and released automatically.
 

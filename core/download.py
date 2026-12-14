@@ -19,7 +19,7 @@ from yt_dlp.utils import DownloadCancelled as YtdlpDownloadCancelled
 import runtime
 from core import aria2c_progress, ffmpegfd_progress, vk_extractor, ytdlp_patch
 from core.callbacks import CancelToken, ProgressCallback, StatusCallback
-from core.config_types import DownloadConfig
+from core.config_types import DownloadConfig, DownloadedFile
 from core.encode import post_process_dl
 from core.error_report import is_bot_check
 from core.exceptions import DownloadCancelled, DownloadTimeout, PlaylistNotFound
@@ -156,7 +156,8 @@ def download(
     config: DownloadConfig,
     cancel: CancelToken,
     progress_cb: ProgressCallback,
-) -> None:
+) -> list[DownloadedFile]:
+    """Download config.url and post-process it. Returns the files it left on disk."""
     stall = _StallDetector()
 
     # yt-dlp registers progress_hooks once, when YoutubeDL is built. This used to put
@@ -194,7 +195,7 @@ def download(
 
     if cancel.is_cancelled():
         raise DownloadCancelled
-    _finish_download(ydl, infos_ydl, config, cancel, progress_cb)
+    return _finish_download(ydl, infos_ydl, config, cancel, progress_cb)
 
 
 def force_ipv4(ydl: YoutubeDL) -> None:
@@ -283,17 +284,21 @@ def _finish_download(
     config: DownloadConfig,
     cancel: CancelToken,
     progress_cb: ProgressCallback,
-) -> None:
+) -> list[DownloadedFile]:
     if infos_ydl is None:
         raise PlaylistNotFound
+    is_playlist = infos_ydl.get("_type") == "playlist"
     if config.audio_only:
-        return
+        # yt-dlp's own audio extraction is the last step: its path is the final one.
+        entries = (infos_ydl.get("entries") or []) if is_playlist else [infos_ydl]
+        return [_downloaded_file(entry, _ytdlp_final_path(entry), config) for entry in entries if entry]
     progress_cb.on_download_progress({"status": "finished", "progress_float": 1.0})
-    if infos_ydl.get("_type") == "playlist":
+    files = []
+    if is_playlist:
         for infos_ydl_entry in infos_ydl["entries"]:
             if cancel.is_cancelled():
                 raise DownloadCancelled
-            post_download(
+            path = post_download(
                 config.target_vcodec,
                 ydl,
                 infos_ydl_entry,
@@ -301,10 +306,29 @@ def _finish_download(
                 progress_cb,
                 config.ff_path,
             )
+            files.append(_downloaded_file(infos_ydl_entry, path, config))
     else:
-        post_download(config.target_vcodec, ydl, infos_ydl, cancel, progress_cb, config.ff_path)
+        path = post_download(config.target_vcodec, ydl, infos_ydl, cancel, progress_cb, config.ff_path)
+        files.append(_downloaded_file(infos_ydl, path, config))
     if cancel.is_cancelled():
         raise DownloadCancelled
+    return [f for f in files if f.path]
+
+
+def _ytdlp_final_path(infos_ydl: dict) -> str:
+    """Where yt-dlp left the file, after its own post-processors moved or converted it."""
+    for requested in reversed(infos_ydl.get("requested_downloads") or []):
+        if requested.get("filepath"):
+            return requested["filepath"]
+    return infos_ydl.get("filepath") or ""
+
+
+def _downloaded_file(infos_ydl: dict, path: str, config: DownloadConfig) -> DownloadedFile:
+    return DownloadedFile(
+        path=path,
+        title=infos_ydl.get("title") or "",
+        url=infos_ydl.get("webpage_url") or config.url,
+    )
 
 
 def post_download(
@@ -314,7 +338,7 @@ def post_download(
     cancel: CancelToken,
     progress_cb: ProgressCallback,
     ff_path: dict[str, str] | None = None,
-) -> None:
+) -> str:
     """
     Execute all needed processes after a youtube video download.
 
@@ -325,8 +349,11 @@ def post_download(
         cancel: Cancellation token
         progress_cb: Progress callback
         ff_path: FFmpeg/FFprobe paths
+
+    Returns:
+        The path of the finished file
     """
     ext = infos_ydl["ext"]
     media_filename_formated = ydl.prepare_filename(infos_ydl)
     full_path = f"{os.path.splitext(media_filename_formated)[0]}.{ext}"
-    post_process_dl(full_path, target_vcodec, cancel, progress_cb, ff_path)
+    return post_process_dl(full_path, target_vcodec, cancel, progress_cb, ff_path)

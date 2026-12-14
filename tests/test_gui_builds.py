@@ -163,3 +163,97 @@ class TestLoginHelpOnlyInContext:
         options = app.tomlconfig.config[USER_OPTIONS]
         assert options[CK_COOKIES] == "Chrome"
         assert options[CK_COOKIES_FILE] == str(cookies)
+
+
+class TestTheEndOfADownload:
+    def _app(self, page, monkeypatch):
+        import gui.app
+
+        sent = []
+        monkeypatch.setattr(gui.app, "notify", lambda platform, title, body: sent.append((title, body)))
+        app = VideodlApp(page)
+        app.build_gui()
+        return app, sent
+
+    def test_no_notification_while_the_user_is_looking(self, page, monkeypatch):
+        from core.config_types import DownloadedFile
+
+        app, sent = self._app(page, monkeypatch)
+
+        app._notify_end([DownloadedFile("/dl/clip.mp4", "A clip")], None)
+
+        assert sent == []
+
+    def test_a_notification_once_the_window_has_lost_focus(self, page, monkeypatch):
+        from types import SimpleNamespace
+
+        from core.config_types import DownloadedFile
+        from core.error_report import ErrorReport
+
+        app, sent = self._app(page, monkeypatch)
+        page.window.on_event(SimpleNamespace(type=ft.WindowEventType.BLUR))
+
+        app._notify_end([DownloadedFile("/dl/clip.mp4", "A clip")], None)
+        app._notify_end([DownloadedFile("/dl/1.mp4"), DownloadedFile("/dl/2.mp4")], None)
+        app._notify_end([], ErrorReport("HTTP Error 404", "trace", "red", False, True))
+
+        from gui.app import GF, gt
+
+        assert sent == [
+            (gt(GF.notify_done), "A clip"),
+            (gt(GF.notify_done), gt(GF.notify_done_many).format(count=2)),
+            (gt(GF.notify_failed), "HTTP Error 404"),
+        ]
+
+        page.window.on_event(SimpleNamespace(type=ft.WindowEventType.FOCUS))
+        app._notify_end([DownloadedFile("/dl/clip.mp4", "A clip")], None)
+        assert len(sent) == 3
+
+    def test_a_cancel_is_not_announced(self, page, monkeypatch):
+        app, sent = self._app(page, monkeypatch)
+        app._window_focused = False
+        app._cancel_requested.set()
+
+        app._notify_end([], None)
+
+        assert sent == []
+
+    def test_android_has_none(self, page, monkeypatch):
+        import gui.app
+
+        sent = []
+        monkeypatch.setattr(gui.app, "notify", lambda platform, title, body: sent.append((title, body)))
+        app = VideodlApp(page, mobile=True)
+        app._window_focused = False
+
+        app._notify_end([], None)
+
+        assert sent == []
+
+    def test_one_file_can_be_opened_several_are_shown_in_their_folder(self, page, monkeypatch):
+        from core.config_types import DownloadedFile
+
+        app, _ = self._app(page, monkeypatch)
+
+        app._show_file_actions([DownloadedFile("/dl/clip.mp4")])
+        assert app.open_file_button.visible and app.open_folder_button.visible
+
+        app._show_file_actions([DownloadedFile("/dl/1.mp4"), DownloadedFile("/dl/2.mp4")])
+        assert not app.open_file_button.visible and app.open_folder_button.visible
+
+    def test_show_in_folder_selects_the_file_that_was_made(self, page, monkeypatch, tmp_path):
+        import gui.app
+        from core.config_types import DownloadedFile
+
+        app, _ = self._app(page, monkeypatch)
+        paths = MagicMock()
+        monkeypatch.setattr(gui.app.runtime, "get_paths", lambda: paths)
+        made = tmp_path / "clip.mp4"
+        made.write_bytes(b"")
+
+        app._show_file_actions([DownloadedFile(str(made))])
+        app._open_folder_clicked(None)
+        app._open_file_clicked(None)
+
+        paths.reveal_file.assert_called_once_with(str(made))
+        paths.open_file.assert_called_once_with(str(made))

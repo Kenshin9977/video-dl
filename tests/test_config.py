@@ -136,3 +136,19 @@ class TestSaving:
         with pytest.raises(ValueError):
             cfg._save()
         assert config_file.read_text() == "the user's settings"
+
+
+class TestUpdateMany:
+    def test_several_options_in_one_write(self, monkeypatch):
+        cfg = VideodlConfig.__new__(VideodlConfig)
+        cfg.config = {"User options": {"a": 1}}
+        saves = []
+
+        def save(config=None):
+            saves.append(dict(cfg.config["User options"]))
+
+        monkeypatch.setattr(cfg, "_save", save)
+
+        cfg.update_many({"a": 2, "b": 3})
+
+        assert saves == [{"a": 2, "b": 3}]

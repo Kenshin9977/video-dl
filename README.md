@@ -33,6 +33,7 @@ Every [release](https://github.com/Kenshin9977/video-dl/releases) is here. The a
 
 - **Downloads from anything yt-dlp supports.** [The list](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md) is long.
 - **Hands you an editable file.** *NLE Ready* remuxes the video when the codec is already one your editor likes, which is instant and lossless, and re-encodes only when it has to. Hardware encoders (NVENC, QuickSync, AMF, VideoToolbox) are detected and used instead of your CPU.
+- **Presets** for the usual cases: *For editing* (NLE Ready, 1080p), *Music* (audio only, no conversion), *Best quality* (the highest resolution, left as downloaded). Change an option by hand and it says *Custom*. The choice is remembered.
 - **Picks the quality you asked for**, and the closest one below when it does not exist.
 - **Shows what you are about to get** as soon as you paste a link: thumbnail, title, length, and the size the quality you picked will weigh (with `~` when the site only gives an estimate). Change the quality and the size follows, without asking the site again.
 - **Audio only**, in the codec of your choice. *Song only* goes further and cuts the non-music parts out, using SponsorBlock.

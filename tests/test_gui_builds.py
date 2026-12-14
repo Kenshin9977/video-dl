@@ -312,3 +312,78 @@ class TestPreviewCard:
         app._url_validate("https://example.com/other")
 
         assert app._preview_info is None
+
+
+class TestPresets:
+    def _app(self, page):
+        app = VideodlApp(page)
+        app.build_gui()
+        app.load_config()
+        return app
+
+    def test_defaults_read_as_for_editing(self, page):
+        assert self._app(page).preset.value == "editing"
+
+    def test_music_sets_audio_only_and_is_saved(self, page):
+        from types import SimpleNamespace
+
+        from gui.config import CK_AUDIO_ONLY, CK_PRESET, USER_OPTIONS
+
+        app = self._app(page)
+        app.preset.value = "music"
+        app._preset_change(SimpleNamespace(control=app.preset))
+
+        assert app.audio_only.value is True
+        assert app.quality.disabled  # audio only greys the video options out
+        options = app.tomlconfig.config[USER_OPTIONS]
+        assert options[CK_AUDIO_ONLY] is True
+        assert options[CK_PRESET] == "music"
+
+    def test_a_change_by_hand_makes_it_custom_and_back(self, page):
+        from types import SimpleNamespace
+
+        app = self._app(page)
+
+        app.quality.value = "720p"
+        app._option_change(SimpleNamespace(control=app.quality))
+        assert app.preset.value == "custom"
+
+        app.quality.value = "1080p"
+        app._option_change(SimpleNamespace(control=app.quality))
+        assert app.preset.value == "editing"
+
+    def test_best_quality_turns_nle_ready_off(self, page):
+        from types import SimpleNamespace
+
+        app = self._app(page)
+        app.preset.value = "best"
+        app._preset_change(SimpleNamespace(control=app.preset))
+
+        assert app.nle_ready.value is False
+        assert app.quality.value == "4320p"
+        assert app.audio_only.value is False
+
+    def test_picking_custom_changes_nothing(self, page):
+        from types import SimpleNamespace
+
+        app = self._app(page)
+        app.preset.value = "custom"
+        app._preset_change(SimpleNamespace(control=app.preset))
+
+        assert app.quality.value == "1080p" and app.nle_ready.value is True
+
+    def test_the_choice_comes_back_after_a_restart(self, page):
+        from types import SimpleNamespace
+
+        app = self._app(page)
+        app.preset.value = "music"
+        app._preset_change(SimpleNamespace(control=app.preset))
+
+        # The saved options, not the file: other test modules may stand a mock in for
+        # tomlkit, and what is under test here is what load_config makes of them.
+        restarted = VideodlApp(page)
+        restarted.tomlconfig = app.tomlconfig
+        restarted.build_gui()
+        restarted.load_config()
+        assert restarted.preset.value == "music"
+        assert restarted.audio_only.value is True

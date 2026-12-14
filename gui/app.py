@@ -77,6 +77,7 @@ from gui.config import (
     CK_NLE_READY,
     CK_ORIGINAL,
     CK_PLAYLIST,
+    CK_PRESET,
     CK_PROXY,
     CK_SKIPPED_VERSION,
     CK_SONG_ONLY,
@@ -88,6 +89,7 @@ from gui.config import (
     VideodlConfig,
 )
 from gui.options import ACODECS, BROWSERS, FRAMERATE, QUALITY, VCODECS
+from gui.presets import PRESET_CUSTOM, PRESET_LABELS, PRESETS, matching_preset
 from i18n.lang import GuiField as GF
 from i18n.lang import (
     get_available_languages_name,
@@ -219,7 +221,7 @@ class VideodlApp:
             ),
         )
         self.page.theme_mode = ThemeMode.DARK if is_dark else ThemeMode.LIGHT
-        self._height_collapsed = 460
+        self._height_collapsed = 518
         self._height_advanced = 330
         self._height_download = 120
         self._height_preview = 78
@@ -373,6 +375,16 @@ class VideodlApp:
             tooltip=gt(GF.framerate_tooltip),
             on_select=self._option_change,
             options=[dropdown.Option(framerate) for framerate in FRAMERATE],
+        )
+        self.preset = Dropdown(
+            label=gt(GF.preset),
+            data=CK_PRESET,
+            width=None if self._mobile else 200,
+            expand=self._mobile,
+            dense=True,
+            tooltip=gt(GF.preset_tooltip),
+            on_select=self._preset_change,
+            options=[dropdown.Option(key=name, text=gt(label)) for name, label in PRESET_LABELS.items()],
         )
         self.nle_ready = Switch(
             label=gt(GF.nle_ready),
@@ -743,6 +755,7 @@ class VideodlApp:
             expand=True,
         )
         self.tomlconfig = VideodlConfig(default_dark=_system_is_dark(self.page))
+        self.preset.value = self._current_preset()
 
     async def _pick_directory(self, e):
         result = await self.file_picker.get_directory_path()
@@ -1029,6 +1042,10 @@ class VideodlApp:
         self.original_checkbox.tooltip = gt(GF.original_tooltip)
         self.original_video_dropdown.label = gt(GF.original_video_placeholder)
         self.original_audio_dropdown.label = gt(GF.original_audio_placeholder)
+        self.preset.label = gt(GF.preset)
+        self.preset.tooltip = gt(GF.preset_tooltip)
+        for option, label in zip(self.preset.options, PRESET_LABELS.values(), strict=True):
+            option.text = gt(label)
         self.nle_ready.label = gt(GF.nle_ready)
         self.nle_ready.tooltip = gt(GF.nle_ready_tooltip)
         self.audio_only.label = gt(GF.audio_only)
@@ -1371,9 +1388,54 @@ class VideodlApp:
 
     def _option_change(self, e):
         self.tomlconfig.update(e.control.data, e.control.value)
-        if e.control.data in (CK_VQUALITY, CK_FRAMERATE):
+        if e.control.data in (CK_VQUALITY, CK_FRAMERATE, CK_SONG_ONLY):
+            self._sync_preset()
             self._preview_options_changed()
             self.page.update()
+
+    def _preset_controls(self) -> dict:
+        """The control behind each option a preset sets."""
+        return {
+            CK_AUDIO_ONLY: self.audio_only,
+            CK_SONG_ONLY: self.song_only,
+            CK_NLE_READY: self.nle_ready,
+            CK_VQUALITY: self.quality,
+            CK_FRAMERATE: self.framerate,
+            CK_VCODEC: self.video_codec,
+            CK_ACODEC: self.audio_codec,
+            CK_ORIGINAL: self.original_checkbox,
+        }
+
+    def _current_preset(self) -> str:
+        return matching_preset({key: control.value for key, control in self._preset_controls().items()})
+
+    def _sync_preset(self):
+        """Show the preset the options amount to: "Custom" once one is changed by hand."""
+        preset = self._current_preset()
+        if preset != self.preset.value:
+            self.preset.value = preset
+            self.tomlconfig.update(CK_PRESET, preset)
+
+    def _preset_change(self, e):
+        preset = e.control.value
+        values = PRESETS.get(preset)
+        if values is None:
+            # "Custom" sets nothing: it is whatever the options are now.
+            self.tomlconfig.update(CK_PRESET, PRESET_CUSTOM)
+            return
+        controls = self._preset_controls()
+        for key, value in values.items():
+            controls[key].value = value
+        audio_only = bool(self.audio_only.value)
+        if not audio_only:
+            self.song_only.value = False
+        self._apply_audio_only_state(audio_only)
+        self._apply_original_state(bool(self.original_checkbox.value))
+        self._update_codec_tooltips()
+        self._update_encode_indicator()
+        self.tomlconfig.update_many({**values, CK_SONG_ONLY: bool(self.song_only.value), CK_PRESET: preset})
+        self._preview_options_changed()
+        self.page.update()
         if e.control.data == CK_COOKIES:
             self._update_login_help_hint()
             self.page.update()
@@ -1466,6 +1528,7 @@ class VideodlApp:
         self._update_codec_tooltips()
         self._update_encode_indicator()
         self.tomlconfig.update(e.control.data, e.control.value)
+        self._sync_preset()
         self._preview_options_changed()
         self.page.update()
 
@@ -1473,6 +1536,7 @@ class VideodlApp:
         self.tomlconfig.update(e.control.data, e.control.value)
         self._update_codec_tooltips()
         self._update_encode_indicator()
+        self._sync_preset()
         self._preview_options_changed()
         self.page.update()
 
@@ -1487,6 +1551,7 @@ class VideodlApp:
         self._apply_original_state(original_on)
         self.tomlconfig.update(e.control.data, e.control.value)
         self._update_encode_indicator()
+        self._sync_preset()
         self._preview_options_changed()
         logger.debug(
             "original_change done: video_codec.disabled=%s audio_codec.disabled=%s",
@@ -1566,6 +1631,7 @@ class VideodlApp:
                 self.playlist,
                 self.indices,
                 self.indices_selected,
+                self.preset,
                 self.quality,
                 self.framerate,
                 self.nle_ready,
@@ -1606,6 +1672,7 @@ class VideodlApp:
         if not audio_only:
             self.song_only.value = False
         self.tomlconfig.update(e.control.data, e.control.value)
+        self._sync_preset()
         self._preview_options_changed()
         self.page.update()
 
@@ -2000,12 +2067,14 @@ class VideodlApp:
     def build_gui(self):
         if self._mobile:
             options_rows = [
+                Row(controls=[self.preset]),
                 Row(controls=[self.nle_ready]),
                 Row(controls=[self.quality, self.framerate]),
                 Row(controls=[self.audio_only, self.song_only]),
             ]
         else:
             options_rows = [
+                Row(controls=[self.preset]),
                 Row(controls=[self.nle_ready, self.quality, self.framerate]),
                 Row(controls=[self.audio_only, self.song_only]),
             ]
@@ -2106,6 +2175,7 @@ class VideodlApp:
         self._proxy_field.value = options.get(CK_PROXY, "")
         self.check_updates.value = options.get(CK_CHECK_UPDATES, True)
         self._update_login_help_hint()
+        self.preset.value = self._current_preset()
         self.indices.disabled = not self.playlist.value
         self.indices_selected.disabled = not self.indices.value
         self.original_checkbox.disabled = self.playlist.value or not self._video_formats

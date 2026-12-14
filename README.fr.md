@@ -45,6 +45,7 @@ Toutes les [versions](https://github.com/Kenshin9977/video-dl/releases) sont ici
 - **Vous prévient quand c'est fini.** Une notification système quand un téléchargement se termine ou échoue pendant que la fenêtre est en arrière-plan (Windows, macOS, et Linux avec `notify-send`), et des boutons pour ouvrir le fichier ou l'afficher dans son dossier.
 - **Plusieurs liens d'affilée** : le bouton `+` ouvre la file. Collez un lien ou plusieurs, et chacun affiche où il en est (en attente, en cours avec sa progression, terminé, ou en échec avec la raison), avec un bouton pour le retirer ou le réessayer. Les liens ajoutés pendant un lot le rejoignent.
 - **Historique** : le bouton horloge en haut liste les 100 derniers téléchargements, avec leur date et leurs options. Ouvrez un fichier, affichez-le dans son dossier, ou téléchargez-le à nouveau avec les mêmes options. Gardé sur cet appareil seulement, sans cookies, proxy ni mots de passe.
+- **Partager vers video-dl sur Android.** Depuis l'appli YouTube, un navigateur ou toute appli qui a un bouton *Partager*, choisissez video-dl : il s'ouvre, ou revient au premier plan, avec le lien déjà dans le champ. Les mots autour du lien sont ignorés.
 - Les téléchargements passent par **aria2c** sur plusieurs connexions, et les deux barres, celle du téléchargement et celle du traitement, avancent vraiment.
 - Français, anglais et allemand. Clair et sombre.
 
@@ -53,6 +54,8 @@ Toutes les [versions](https://github.com/Kenshin9977/video-dl/releases) sont ici
 Le yt-dlp officiel depuis PyPI, épinglé à une version exacte. Pas de fork.
 
 yt-dlp ne rapporte aucune progression pendant que FFmpeg tourne ni pendant qu'aria2c télécharge. Quatre extensions de ce dépôt l'ajoutent (`core/ytdlp_patch.py`, `core/ffmpegfd_progress.py`, `core/aria2c_progress.py`, `core/vk_extractor.py`), sur les points d'extension de yt-dlp lui-même. Une accroche qui cesse de s'appliquer coûte une barre de progression, jamais un téléchargement. La CI vérifie chaque accroche contre le yt-dlp installé, et le binaire packagé refuse de se construire si l'une d'elles ne s'applique plus.
+
+L'entrée de video-dl dans le menu de partage d'Android est une extension Flet, `extensions/videodl-share-target` : un petit plugin Flutter que `flet build apk` intègre (voir `[tool.flet.android]` dans `pyproject.toml`), et qui passe le texte partagé à `gui/share_target.py`. La CI lit le manifeste de l'APK construit et échoue si l'entrée manque.
 
 Les mises à jour de yt-dlp sont ouvertes, testées et publiées automatiquement.
 

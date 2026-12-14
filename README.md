@@ -45,6 +45,7 @@ Every [release](https://github.com/Kenshin9977/video-dl/releases) is here. The a
 - **Tells you when it is done.** A system notification when a download finishes or fails while the window is in the background (Windows, macOS, and Linux with `notify-send`), and buttons to open the file or show it in its folder.
 - **Several links at a time**: the `+` button opens the queue. Paste one link or many, and each shows where it stands (waiting, downloading with its progress, done, or failed with the reason), with a button to remove it or retry it. Links added while a batch runs join it.
 - **History**: the clock button at the top lists the last 100 downloads, with their date and options. Open a file, show it in its folder, or download it again with the same options. Kept on this device only, without cookies, proxy or passwords.
+- **Share to video-dl on Android.** From the YouTube app, a browser or any app with a *Share* button, pick video-dl: it opens, or comes back to the front, with the link already in the field. Words around the link are left out.
 - Downloads run through **aria2c** over several connections, and both bars, the download and the processing one, actually move.
 - English, French and German. Light and dark.
 
@@ -53,6 +54,8 @@ Every [release](https://github.com/Kenshin9977/video-dl/releases) is here. The a
 Upstream yt-dlp from PyPI, pinned to an exact version. No fork.
 
 yt-dlp reports no progress while FFmpeg runs or while aria2c downloads. Four extensions in this repository add it (`core/ytdlp_patch.py`, `core/ffmpegfd_progress.py`, `core/aria2c_progress.py`, `core/vk_extractor.py`), on yt-dlp's own extension points. A hook that stops applying costs a progress bar, never a download. CI checks each hook against the installed yt-dlp, and the packaged binary refuses to build if one no longer applies.
+
+The Android share sheet entry is a Flet user extension, `extensions/videodl-share-target`: a small Flutter plugin that `flet build apk` links in (see `[tool.flet.android]` in `pyproject.toml`), and that hands the shared text to `gui/share_target.py`. CI reads the manifest of the built APK and fails if the entry is missing.
 
 yt-dlp bumps are opened, tested and released automatically.
 

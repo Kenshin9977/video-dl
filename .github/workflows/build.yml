@@ -525,7 +525,7 @@ jobs:
             --exclude .venv venv dist .git .mypy_cache .ruff_cache .pytest_cache \
               __pycache__ .coverage "*.log" "*.egg-info" tests docs \
               htmlcov .tox build Makefile "*.icns" "*.ico" "*.spec" \
-              check_results.txt test_outdir android_libs \
+              check_results.txt test_outdir android_libs extensions \
             --android-permissions INTERNET=True WRITE_EXTERNAL_STORAGE=True READ_EXTERNAL_STORAGE=True MANAGE_EXTERNAL_STORAGE=True \
             --android-adaptive-icon-background "#7C3AED" \
             --android-signing-key-store "$RUNNER_TEMP/release.jks" \
@@ -591,6 +591,32 @@ jobs:
             echo "::error::extractNativeLibs=false: Android will not extract ffmpeg, and every download that merges formats fails"
             exit 1
           fi
+
+      # The share sheet entry comes from a Flutter plugin in extensions/, through the
+      # manifest merger, not from anything flet writes. If flet build ever stopped
+      # picking the extension up, the APK would still build and video-dl would
+      # silently drop out of the share sheet. So read the manifest of the APK itself.
+      - name: The share sheet entry is in the manifest
+        run: |
+          uvx --from androguard==4.1.4 androguard axml release_apk/video-dl-arm64-v8a.apk > manifest.xml
+          python3 - manifest.xml <<'EOF'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          A = "{http://schemas.android.com/apk/res/android}"
+          name = "com.videodl.share_target.ShareReceiverActivity"
+          activity = next((a for a in ET.parse(sys.argv[1]).iter("activity") if a.get(A + "name") == name), None)
+          if activity is None:
+              sys.exit(f"::error::{name} is not in the manifest")
+          print(ET.tostring(activity, encoding="unicode"))
+          shares = [
+              f for f in activity.iter("intent-filter")
+              if any(a.get(A + "name") == "android.intent.action.SEND" for a in f.iter("action"))
+              and any(d.get(A + "mimeType") == "text/plain" for d in f.iter("data"))
+          ]
+          if not shares or activity.get(A + "exported") != "true":
+              sys.exit("::error::the share sheet activity takes no exported SEND text/plain")
+          EOF
 
       - uses: actions/upload-artifact@v7
         with:

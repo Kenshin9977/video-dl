@@ -59,6 +59,16 @@ uitest = [
     "scikit-image",
 ]
 
+# Android only, read by `flet build apk`. The share sheet entry ("Share" a link from
+# the YouTube app or a browser to video-dl) is a Flet user extension kept in this
+# repository: flet build installs it for the APK and links its Flutter plugin in.
+# Desktop builds and `uv sync` never see it.
+[tool.flet.android]
+dependencies = ["videodl-share-target"]
+
+[tool.flet.android.dev_packages]
+videodl-share-target = "extensions/videodl-share-target"
+
 [build-system]
 requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"

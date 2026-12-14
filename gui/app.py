@@ -1425,6 +1425,9 @@ class VideodlApp:
             self._sync_preset()
             self._preview_options_changed()
             self.page.update()
+        if e.control.data == CK_COOKIES:
+            self._update_login_help_hint()
+            self.page.update()
 
     def _preset_controls(self) -> dict:
         """The control behind each option a preset sets."""
@@ -1469,9 +1472,6 @@ class VideodlApp:
         self.tomlconfig.update_many({**values, CK_SONG_ONLY: bool(self.song_only.value), CK_PRESET: preset})
         self._preview_options_changed()
         self.page.update()
-        if e.control.data == CK_COOKIES:
-            self._update_login_help_hint()
-            self.page.update()
 
     def _chrome_needs_cookies_file(self) -> bool:
         """Chrome picked on Windows, where only a cookies.txt gets its login through."""

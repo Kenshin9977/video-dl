@@ -32,6 +32,7 @@ Toutes les [versions](https://github.com/Kenshin9977/video-dl/releases) sont ici
 ## Ce qu'il fait
 
 - **Télécharge depuis tout ce que yt-dlp gère.** [La liste](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md) est longue.
+- **Reprend le lien que vous venez de copier.** Quand le champ Lien est vide et que vous revenez sur la fenêtre (ou lancez l'application), un lien du presse-papiers le remplit. Jamais par-dessus ce que vous avez tapé, jamais deux fois le même lien ; ça se désactive dans Avancé.
 - **Vous rend un fichier montable.** *Prêt pour montage* remuxe la vidéo quand le codec plaît déjà à votre logiciel de montage, ce qui est instantané et sans perte, et ne réencode que lorsqu'il le faut. Les encodeurs matériels (NVENC, QuickSync, AMF, VideoToolbox) sont détectés et utilisés à la place du processeur.
 - **Des préréglages** pour les cas courants : *Pour le montage* (Prêt pour montage, 1080p), *Musique* (audio seul, sans conversion), *Meilleure qualité* (la plus haute résolution, laissée telle quelle). Changez une option à la main et il affiche *Personnalisé*. Le choix est retenu.
 - **Prend la qualité demandée**, et la plus proche en dessous quand elle n'existe pas.

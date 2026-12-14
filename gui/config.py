@@ -47,6 +47,8 @@ CK_PROXY = "Proxy"
 CK_CHECK_UPDATES = "Check for updates"
 CK_SKIPPED_VERSION = "Skipped version"
 CK_PRESET = "Preset"
+CK_CLIPBOARD_LINK = "Link from clipboard"
+CK_LAST_OFFERED_LINK = "Last offered link"
 
 
 class VideodlConfig:
@@ -92,6 +94,8 @@ class VideodlConfig:
                 CK_CHECK_UPDATES: True,
                 CK_SKIPPED_VERSION: "",
                 CK_PRESET: "editing",
+                CK_CLIPBOARD_LINK: True,
+                CK_LAST_OFFERED_LINK: "",
             }
         }
         self._save(config)
@@ -150,6 +154,8 @@ class VideodlConfig:
                 and isinstance(opts.get(CK_CHECK_UPDATES, True), bool)
                 and isinstance(opts.get(CK_SKIPPED_VERSION, ""), str)
                 and isinstance(opts.get(CK_PRESET, ""), str)
+                and isinstance(opts.get(CK_CLIPBOARD_LINK, True), bool)
+                and isinstance(opts.get(CK_LAST_OFFERED_LINK, ""), str)
                 and VideodlConfig._logic_is_respected(opts)
             )
         except KeyError:

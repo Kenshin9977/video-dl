@@ -59,6 +59,10 @@ class GuiField(enum.Enum):
     preset_best = enum.auto()
     preset_custom = enum.auto()
 
+    # Link from the clipboard
+    clipboard_link = enum.auto()
+    clipboard_link_tooltip = enum.auto()
+
     # Main window properties
     width = enum.auto()
 
@@ -587,6 +591,16 @@ def get_text(field: GuiField) -> str:
             Language.english: "Custom",
             Language.french: "Personnalisé",
             Language.german: "Benutzerdefiniert",
+        },
+        GuiField.clipboard_link: {
+            Language.english: "Paste links from the clipboard",
+            Language.french: "Coller les liens du presse-papiers",
+            Language.german: "Links aus der Zwischenablage einfügen",
+        },
+        GuiField.clipboard_link_tooltip: {
+            Language.english: "When the link field is empty, fill it with a link you just copied",
+            Language.french: "Quand le champ Lien est vide, y mettre le lien que vous venez de copier",
+            Language.german: "Ist das Linkfeld leer, wird ein gerade kopierter Link eingefügt",
         },
         GuiField.width: {
             Language.english: 530,

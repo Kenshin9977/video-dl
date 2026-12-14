@@ -425,3 +425,101 @@ class TestPasteUrl:
         asyncio.run(app._paste_url(None))
 
         assert app.media_link.value == "kept"
+
+
+class TestLinkFromClipboard:
+    """The empty link field takes a link just copied, and nothing else."""
+
+    @pytest.fixture
+    def clipboard(self, monkeypatch):
+        import gui.app
+
+        content = {"text": None}
+
+        class FakeClipboard:
+            async def get(self):
+                return content["text"]
+
+        monkeypatch.setattr(gui.app, "Clipboard", FakeClipboard)
+        return content
+
+    def _app(self, page, monkeypatch):
+        app = VideodlApp(page)
+        app.build_gui()
+        app.load_config()
+        monkeypatch.setattr(app, "_schedule_preview", lambda url: None)
+        return app
+
+    def _offer(self, app):
+        import asyncio
+
+        asyncio.run(app._offer_clipboard_link())
+
+    def test_an_empty_field_takes_a_copied_link(self, page, monkeypatch, clipboard):
+        app = self._app(page, monkeypatch)
+        clipboard["text"] = "https://example.com/watch?v=1\n"
+
+        self._offer(app)
+
+        assert app.media_link.value == "https://example.com/watch?v=1"
+        assert not app.download_button.disabled
+
+    def test_what_the_user_typed_is_never_replaced(self, page, monkeypatch, clipboard):
+        app = self._app(page, monkeypatch)
+        app.media_link.value = "https://typed.example.com/"
+        clipboard["text"] = "https://example.com/watch?v=1"
+
+        self._offer(app)
+
+        assert app.media_link.value == "https://typed.example.com/"
+
+    def test_cleared_by_the_user_it_stays_cleared(self, page, monkeypatch, clipboard):
+        app = self._app(page, monkeypatch)
+        clipboard["text"] = "https://example.com/watch?v=1"
+        self._offer(app)
+
+        app._clear_url(None)
+        self._offer(app)
+
+        assert app.media_link.value == ""
+
+    def test_a_downloaded_link_is_not_offered_again(self, page, monkeypatch, clipboard):
+        app = self._app(page, monkeypatch)
+        app.media_link.value = "https://example.com/watch?v=2"
+        monkeypatch.setattr(app.page, "run_task", lambda *a, **k: None)
+        app._download_clicked(None)
+        app.media_link.value = ""
+        clipboard["text"] = "https://example.com/watch?v=2"
+
+        app._set_controls_enabled(True)
+        self._offer(app)
+
+        assert app.media_link.value == ""
+
+    def test_it_can_be_turned_off(self, page, monkeypatch, clipboard):
+        app = self._app(page, monkeypatch)
+        app.clipboard_link.value = False
+        clipboard["text"] = "https://example.com/watch?v=1"
+
+        self._offer(app)
+
+        assert app.media_link.value == ""
+
+    def test_not_while_a_download_runs(self, page, monkeypatch, clipboard):
+        app = self._app(page, monkeypatch)
+        app._set_controls_enabled(False)
+        clipboard["text"] = "https://example.com/watch?v=1"
+
+        self._offer(app)
+
+        assert app.media_link.value == ""
+
+    def test_the_window_coming_back_looks_at_the_clipboard(self, page, monkeypatch):
+        from types import SimpleNamespace
+
+        app = self._app(page, monkeypatch)
+        page.run_task.reset_mock()
+
+        page.window.on_event(SimpleNamespace(type=ft.WindowEventType.FOCUS))
+
+        page.run_task.assert_called_once_with(app._offer_clipboard_link)

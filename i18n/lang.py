@@ -76,6 +76,11 @@ class GuiField(enum.Enum):
     chrome_cookies_old_warning = enum.auto()
     chrome_cookies_store_link = enum.auto()
 
+    # Login help, shown when a download needs a login
+    login_help = enum.auto()
+    login_help_title = enum.auto()
+    login_help_intro = enum.auto()
+
     # Progress window
     download = enum.auto()
     process = enum.auto()
@@ -554,17 +559,17 @@ def get_text(field: GuiField) -> str:
             Language.english: (
                 "Chrome cookies cannot be read (App-Bound Encryption, Chrome 127+, Windows). "
                 "Install «Get cookies.txt LOCALLY» from the Chrome Web Store, export your cookies, "
-                "and select the file in the advanced options."
+                "then select the file through «Login help»."
             ),
             Language.french: (
                 "Les cookies Chrome ne peuvent pas être lus (App-Bound Encryption, Chrome 127+, Windows). "
                 "Installez «Get cookies.txt LOCALLY» depuis le Chrome Web Store, exportez vos cookies "
-                "et sélectionnez le fichier dans les options avancées."
+                "puis sélectionnez le fichier via «Aide à la connexion»."
             ),
             Language.german: (
                 "Chrome-Cookies können nicht gelesen werden (App-Bound Encryption, Chrome 127+, Windows). "
                 "Installieren Sie «Get cookies.txt LOCALLY» aus dem Chrome Web Store, exportieren Sie Ihre Cookies "
-                "und wählen Sie die Datei in den erweiterten Optionen aus."
+                "und wählen Sie die Datei dann über «Anmeldehilfe» aus."
             ),
         },
         GuiField.error_login_required: {
@@ -687,6 +692,34 @@ def get_text(field: GuiField) -> str:
             Language.english: "Open «Get cookies.txt LOCALLY» in Chrome Web Store",
             Language.french: "Ouvrir «Get cookies.txt LOCALLY» dans le Chrome Web Store",
             Language.german: "«Get cookies.txt LOCALLY» im Chrome Web Store öffnen",
+        },
+        GuiField.login_help: {
+            Language.english: "Login help",
+            Language.french: "Aide à la connexion",
+            Language.german: "Anmeldehilfe",
+        },
+        GuiField.login_help_title: {
+            Language.english: "Videos that need a login",
+            Language.french: "Vidéos qui demandent une connexion",
+            Language.german: "Videos, die eine Anmeldung erfordern",
+        },
+        GuiField.login_help_intro: {
+            Language.english: (
+                "Some videos only play for a signed-in account: age-restricted, private or members-only. "
+                "video-dl can use the login of one of your browsers. Sign in to the site in that browser, "
+                "then pick the browser in «Login from», under Advanced."
+            ),
+            Language.french: (
+                "Certaines vidéos ne sont visibles qu'avec un compte connecté : restriction d'âge, vidéo privée "
+                "ou réservée aux membres. video-dl peut utiliser la connexion d'un de vos navigateurs. "
+                "Connectez-vous au site dans ce navigateur, puis choisissez-le dans «Connexion depuis», "
+                "dans Avancé."
+            ),
+            Language.german: (
+                "Manche Videos sind nur mit einem angemeldeten Konto abspielbar: Altersbeschränkung, privat "
+                "oder nur für Mitglieder. video-dl kann die Anmeldung eines Ihrer Browser verwenden. Melden Sie "
+                "sich in diesem Browser bei der Seite an und wählen Sie ihn dann unter Erweitert in «Anmeldung von»."
+            ),
         },
     }
     return ui_text[field][_current_language]  # type: ignore[index]

@@ -138,3 +138,27 @@ class TestAccountAndBotErrors:
             monkeypatch.setattr(er.runtime, "is_android", lambda android=android: android)
             for message in (self.AGE, self.PRIVATE):
                 assert build_error_report(Exception(message)).short_message == er.gt(field)
+
+
+class TestLoginHelpIsOfferedWhenItCanHelp:
+    """The window shows its login help next to these errors, and only these."""
+
+    DPAPI = "ERROR: Failed to decrypt with DPAPI. See https://github.com/yt-dlp/yt-dlp/issues/10927"
+    LOCKED = "ERROR: Could not copy Chrome cookie database. See https://github.com/yt-dlp/yt-dlp/issues/7271"
+
+    def test_cookie_and_account_errors_offer_it_on_desktop(self, monkeypatch):
+        monkeypatch.setattr(er.runtime, "is_android", lambda: False)
+        for message in (self.DPAPI, self.LOCKED, TestAccountAndBotErrors.AGE, TestAccountAndBotErrors.BOT):
+            assert build_error_report(Exception(message)).needs_login, message
+        assert build_error_report(PlaylistNotFound()).needs_login
+
+    def test_android_has_no_browser_to_borrow_a_login_from(self, monkeypatch):
+        monkeypatch.setattr(er.runtime, "is_android", lambda: True)
+        for message in (TestAccountAndBotErrors.AGE, TestAccountAndBotErrors.BOT):
+            assert not build_error_report(Exception(message)).needs_login
+        assert not build_error_report(PlaylistNotFound()).needs_login
+
+    def test_other_errors_do_not(self, monkeypatch):
+        monkeypatch.setattr(er.runtime, "is_android", lambda: False)
+        for exc in (Exception("HTTP Error 404: Not Found"), DownloadCancelled(), DownloadTimeout("u")):
+            assert not build_error_report(exc).needs_login

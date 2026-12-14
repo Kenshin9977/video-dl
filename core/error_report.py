@@ -38,6 +38,10 @@ class ErrorReport:
     color: str
     should_break: bool
     has_detail: bool
+    # The fix is on the user's side: sign in through a browser, or hand over a
+    # cookies.txt. The window then offers its login help next to the message.
+    # Never on Android, which has no browser to borrow a login from.
+    needs_login: bool = False
 
 
 def build_error_report(exc: BaseException) -> ErrorReport:
@@ -57,6 +61,7 @@ def build_error_report(exc: BaseException) -> ErrorReport:
             color="yellow",
             should_break=False,
             has_detail=False,
+            needs_login=not runtime.is_android(),
         )
     if isinstance(exc, DownloadTimeout):
         return ErrorReport(
@@ -84,6 +89,7 @@ def build_error_report(exc: BaseException) -> ErrorReport:
             color="red",
             should_break=True,
             has_detail=True,
+            needs_login=True,
         )
     if _CHROME_COOKIE_LOCKED in raw:
         return ErrorReport(
@@ -92,24 +98,29 @@ def build_error_report(exc: BaseException) -> ErrorReport:
             color="red",
             should_break=True,
             has_detail=True,
+            needs_login=True,
         )
     if BOT_CHECK.search(raw):
         # The desktop app can answer it with browser cookies; the Android app has none.
-        hint = "" if runtime.is_android() else gt(GF.error_bot_check_desktop_hint)
+        android = runtime.is_android()
+        hint = "" if android else gt(GF.error_bot_check_desktop_hint)
         return ErrorReport(
             short_message=gt(GF.error_bot_check) + hint,
             detail=detail,
             color="yellow",
             should_break=False,
             has_detail=True,
+            needs_login=not android,
         )
     if _UNABLE_TO_EXTRACT in raw or _NEEDS_COOKIES in raw:
+        android = runtime.is_android()
         return ErrorReport(
-            short_message=gt(GF.error_login_required_android if runtime.is_android() else GF.error_login_required),
+            short_message=gt(GF.error_login_required_android if android else GF.error_login_required),
             detail=detail,
             color="yellow",
             should_break=False,
             has_detail=True,
+            needs_login=not android,
         )
     err_msg = raw.removeprefix("ERROR: ")
     first_line = err_msg.splitlines()[0] if err_msg else err_msg

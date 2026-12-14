@@ -37,7 +37,7 @@ Toutes les [versions](https://github.com/Kenshin9977/video-dl/releases) sont ici
 - **Audio seul**, dans le codec de votre choix. *Musique seulement* va plus loin et retire les passages qui ne sont pas de la musique, via SponsorBlock.
 - **Découpe un extrait**, avec un timecode de début et de fin.
 - **Des playlists entières**, ou exactement les éléments que vous désignez.
-- **Les vidéos qui demandent une connexion**, avec les cookies de votre navigateur. Sous Windows, Chrome 127+ chiffre ses cookies pour que lui seul puisse les lire : exportez un `cookies.txt` et donnez-le à l'application, ou utilisez Firefox ou Edge, qu'elle lit directement.
+- **Les vidéos qui demandent une connexion**, avec les cookies de votre navigateur. Quand un téléchargement échoue faute de connexion, un bouton *Aide à la connexion* apparaît à côté de l'erreur et explique quoi faire (il est aussi dans Avancé, à côté de *Connexion depuis*). Sous Windows, Chrome 127+ chiffre ses cookies pour que lui seul puisse les lire : exportez un `cookies.txt` et donnez-le à l'application, ou utilisez Firefox ou Edge, qu'elle lit directement.
 - **Les sous-titres**, et un proxy si vous en avez besoin.
 - **Plusieurs liens d'affilée** : mettez-les en file avec le bouton `+`.
 - Les téléchargements passent par **aria2c** sur plusieurs connexions, et les deux barres, celle du téléchargement et celle du traitement, avancent vraiment.

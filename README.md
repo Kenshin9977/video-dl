@@ -37,7 +37,7 @@ Every [release](https://github.com/Kenshin9977/video-dl/releases) is here. The a
 - **Audio only**, in the codec of your choice. *Song only* goes further and cuts the non-music parts out, using SponsorBlock.
 - **Cuts a range**, with a start and an end timecode.
 - **Whole playlists**, or the exact items you name.
-- **Videos that need a login**, using the cookies from your browser. On Windows, Chrome 127+ encrypts its cookie store so that only Chrome can read it: export a `cookies.txt` and hand it to the app, or use Firefox or Edge, which it can read directly.
+- **Videos that need a login**, using the cookies from your browser. When a download fails for want of one, a *Login help* button shows up next to the error and walks you through it (it is also in Advanced, next to *Login from*). On Windows, Chrome 127+ encrypts its cookie store so that only Chrome can read it: export a `cookies.txt` and hand it to the app, or use Firefox or Edge, which it can read directly.
 - **Subtitles**, and a proxy if you need one.
 - **Several links at a time**: queue them up with the `+` button.
 - Downloads run through **aria2c** over several connections, and both bars, the download and the processing one, actually move.

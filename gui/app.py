@@ -378,13 +378,18 @@ class VideodlApp:
             options=[dropdown.Option(browser) for browser in BROWSERS if browser != "Safari" or PLATFORM == "Darwin"],
             visible=not self._mobile,
         )
-        # Windows-only file picker shown when Chrome is selected
+        # The login help: why a video can need a login, and on Windows how to hand
+        # Chrome's cookies over as a cookies.txt. It used to sit on the main screen
+        # whenever Chrome was picked, 160 pixels of instructions most downloads never
+        # need. Now it opens from a discreet button next to «Login from», and next to
+        # any error a login would fix.
         self._cookies_file_picker = FilePicker()
         self._cookies_file_picker.on_result = self._on_cookies_file_picked  # type: ignore[attr-defined]
         self.page.services.append(self._cookies_file_picker)
+        self._login_help_intro = Text(gt(GF.login_help_intro), size=12)
         self._chrome_cookies_info = Text(
             gt(GF.chrome_cookies_dialog_body),
-            size=11,
+            size=12,
         )
         self._chrome_cookies_store_link = ft.TextButton(
             gt(GF.chrome_cookies_store_link),
@@ -397,23 +402,49 @@ class VideodlApp:
             on_click=self._pick_cookies_file,
         )
         self._chrome_cookies_status = Text(gt(GF.chrome_cookies_extracting), size=11, italic=True)
-        self._chrome_cookies_row = ft.Container(
-            content=ft.Column(
-                controls=[
-                    self._chrome_cookies_info,
-                    self._chrome_cookies_store_link,
-                    Row(
-                        controls=[
-                            self._chrome_cookies_pick_btn,
-                            self._chrome_cookies_status,
-                        ],
-                        spacing=4,
-                    ),
-                ],
-                spacing=4,
-                tight=True,
+        # Chrome 127+ encrypts its cookies only on Windows; elsewhere yt-dlp reads them.
+        self._chrome_cookies_section = Column(
+            controls=[
+                ft.Divider(height=12),
+                self._chrome_cookies_info,
+                self._chrome_cookies_store_link,
+                Row(
+                    controls=[
+                        self._chrome_cookies_pick_btn,
+                        self._chrome_cookies_status,
+                    ],
+                    spacing=4,
+                    wrap=True,
+                ),
+            ],
+            spacing=4,
+            tight=True,
+            visible=PLATFORM == "Windows",
+        )
+        self._login_help_title = Text(gt(GF.login_help_title))
+        self._login_help_close = ft.TextButton(gt(GF.error_close), on_click=lambda _e: self.page.pop_dialog())
+        self._login_help_dialog = ft.AlertDialog(
+            title=self._login_help_title,
+            content=ft.Container(
+                content=Column(
+                    controls=[self._login_help_intro, self._chrome_cookies_section],
+                    spacing=6,
+                    tight=True,
+                    scroll=ft.ScrollMode.AUTO,
+                ),
+                width=460,
             ),
-            visible=False,
+            actions=[self._login_help_close],
+        )
+        # The discreet entry, in Advanced next to «Login from». It turns orange when
+        # Chrome is picked on Windows with no usable cookies.txt, the one setup that
+        # is known to fail before it is tried.
+        self._login_help_icon = ft.IconButton(
+            icon=Icons.HELP_OUTLINE,
+            icon_size=18,
+            tooltip=gt(GF.login_help),
+            on_click=self._open_login_help,
+            visible=not self._mobile,
         )
         self._proxy_field = TextField(
             label=gt(GF.proxy),
@@ -601,6 +632,13 @@ class VideodlApp:
         # is. Every plain status ("Download finished.", "Download cancelled.") went
         # to the screen that way and never showed.
         self._download_error_text = Text(expand=True, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS)
+        # Next to an error a login would fix: opens the login help.
+        self.login_help_button = ft.TextButton(
+            gt(GF.login_help),
+            icon=Icons.HELP_OUTLINE,
+            on_click=self._open_login_help,
+            visible=False,
+        )
         self.download_status_banner = ft.Container(
             content=Row(
                 [Icon(Icons.ERROR_OUTLINE, color="red", size=18), self._download_error_text],
@@ -683,7 +721,7 @@ class VideodlApp:
             ),
             ft.Container(height=8),
             Row(controls=[self.playlist, self.indices, self.indices_selected]),
-            Row(controls=[self.subtitles, self.cookies]),
+            Row(controls=[self.subtitles, self.cookies, self._login_help_icon], spacing=4),
             Row(controls=[self._proxy_field]),
             *timecode_rows,
         ]
@@ -951,7 +989,7 @@ class VideodlApp:
         self._proxy_field.label = gt(GF.proxy)
         self.check_updates.label = gt(GF.check_updates)
         self._proxy_field.hint_text = gt(GF.proxy_placeholder)
-        # These four were left out, so the whole Chrome cookies panel stayed in the
+        # These four were left out, so the whole Chrome cookies help stayed in the
         # system language: it never followed the language the user picked, nor the one
         # restored from the config at startup.
         self._chrome_cookies_info.value = gt(GF.chrome_cookies_dialog_body)
@@ -960,6 +998,11 @@ class VideodlApp:
         self._chrome_cookies_store_link.content = gt(GF.chrome_cookies_store_link)
         self._chrome_cookies_pick_btn.content = gt(GF.chrome_cookies_extract_button)
         self._refresh_chrome_cookies_status()
+        self._login_help_intro.value = gt(GF.login_help_intro)
+        self._login_help_title.value = gt(GF.login_help_title)
+        self._login_help_close.content = gt(GF.error_close)
+        self._login_help_icon.tooltip = gt(GF.login_help)
+        self.login_help_button.content = gt(GF.login_help)
         self.download_status_banner.tooltip = gt(GF.error_click_for_details)
         self.open_folder_button.tooltip = gt(GF.open_folder)
         self.queue_button.tooltip = gt(GF.queue_button_tooltip)
@@ -1173,8 +1216,6 @@ class VideodlApp:
             h += self._height_preview
         if self.advanced_section.expanded:
             h += self._height_advanced
-        if self._chrome_cookies_row.visible:
-            h += 160
         if self.download_progress.visible:
             h += self._height_download
         return h
@@ -1193,39 +1234,46 @@ class VideodlApp:
     def _option_change(self, e):
         self.tomlconfig.update(e.control.data, e.control.value)
         if e.control.data == CK_COOKIES:
-            self._update_chrome_cookies_row()
+            self._update_login_help_hint()
+            self.page.update()
 
-    def _update_chrome_cookies_row(self):
-        """Show/hide the Chrome cookies file picker row based on current selection."""
-        is_chrome = PLATFORM == "Windows" and self.cookies.value == "Chrome" and not self._mobile
-        self._chrome_cookies_row.visible = is_chrome
-        if is_chrome:
+    def _chrome_needs_cookies_file(self) -> bool:
+        """Chrome picked on Windows, where only a cookies.txt gets its login through."""
+        return PLATFORM == "Windows" and self.cookies.value == "Chrome" and not self._mobile
+
+    def _update_login_help_hint(self):
+        """Find a cookies.txt for Chrome if none is set, and flag the help when one is missing."""
+        if self._chrome_needs_cookies_file():
             current = self.tomlconfig.config[USER_OPTIONS].get(CK_COOKIES_FILE, "")
             if not current or not os.path.isfile(current):
                 detected = self._auto_detect_cookies_file()
                 if detected:
                     self.tomlconfig.update(CK_COOKIES_FILE, detected)
-            self._refresh_chrome_cookies_status()
-        if hasattr(self, "page") and self.page:
-            self._resize_window()
-            self.page.update()
+        fresh = self._refresh_chrome_cookies_status()
+        self._login_help_icon.icon_color = Colors.ORANGE if self._chrome_needs_cookies_file() and not fresh else None
 
-    def _refresh_chrome_cookies_status(self):
+    def _refresh_chrome_cookies_status(self) -> bool:
+        """Describe the cookies.txt in the login help. True when there is a recent one."""
         import time as _time
 
         path = self.tomlconfig.config[USER_OPTIONS].get(CK_COOKIES_FILE, "")
         if not path or not os.path.isfile(path):
             self._chrome_cookies_status.value = gt(GF.chrome_cookies_extracting)
             self._chrome_cookies_status.color = None
-            return
+            return False
         age_days = int((_time.time() - os.path.getmtime(path)) / 86400)
         name = os.path.basename(path)
         if age_days > 7:
             self._chrome_cookies_status.value = gt(GF.chrome_cookies_old_warning).format(days=age_days)
             self._chrome_cookies_status.color = Colors.ORANGE
-        else:
-            self._chrome_cookies_status.value = f"✓ {name}"
-            self._chrome_cookies_status.color = Colors.GREEN
+            return False
+        self._chrome_cookies_status.value = f"✓ {name}"
+        self._chrome_cookies_status.color = Colors.GREEN
+        return True
+
+    def _open_login_help(self, _e):
+        self._update_login_help_hint()
+        self.page.show_dialog(self._login_help_dialog)
 
     async def _pick_cookies_file(self, _e):
         result = await self._cookies_file_picker.pick_files(allowed_extensions=["txt"], allow_multiple=False)
@@ -1240,8 +1288,14 @@ class VideodlApp:
 
     def _store_cookies_file(self, path: str):
         self.tomlconfig.update(CK_COOKIES_FILE, path)
-        self._refresh_chrome_cookies_status()
-        self._mark_ui_dirty()
+        # The file is only read with Chrome picked in «Login from» (it stands in for
+        # Chrome's own store). Picking one with anything else selected used to do
+        # nothing at all, without a word.
+        if self.cookies.value != "Chrome":
+            self.cookies.value = "Chrome"
+            self.tomlconfig.update(CK_COOKIES, "Chrome")
+        self._update_login_help_hint()
+        self.page.update()
 
     def _auto_detect_cookies_file(self) -> str | None:
         """Return the most recently modified *cookies*.txt in common download locations."""
@@ -1519,6 +1573,7 @@ class VideodlApp:
 
     def _show_status(self, message, color):
         self._error_report = None
+        self.login_help_button.visible = False
         self.download_status_banner.visible = False
         self.download_status_text.value = message
         self.download_status_text.visible = True
@@ -1533,6 +1588,7 @@ class VideodlApp:
         target.color = report.color
         self.download_status_banner.visible = report.has_detail
         self.download_status_text.visible = not report.has_detail
+        self.login_help_button.visible = report.needs_login and not self._mobile
 
     def _show_error_dialog(self, e):
         if not self._error_report or not self._error_report.has_detail:
@@ -1774,13 +1830,13 @@ class VideodlApp:
             Row(controls=[self.download_path_text, self.download_path]),
             *options_rows,
             self.advanced_section,
-            self._chrome_cookies_row,
             Row(
                 controls=[
                     self.download_button,
                     self.cancel_button,
                     self.download_status_banner,
                     self.download_status_text,
+                    self.login_help_button,
                     *([] if self._mobile else [self.open_folder_button]),
                 ]
             ),
@@ -1859,7 +1915,7 @@ class VideodlApp:
         self.cookies.value = options[CK_COOKIES]
         self._proxy_field.value = options.get(CK_PROXY, "")
         self.check_updates.value = options.get(CK_CHECK_UPDATES, True)
-        self._update_chrome_cookies_row()
+        self._update_login_help_hint()
         self.indices.disabled = not self.playlist.value
         self.indices_selected.disabled = not self.indices.value
         self.original_checkbox.disabled = self.playlist.value or not self._video_formats

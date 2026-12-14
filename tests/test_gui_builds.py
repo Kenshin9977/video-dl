@@ -98,6 +98,73 @@ class TestPreviewDebounce:
         assert fetched == ["https://abc"]
 
 
+def _all_controls(control):
+    """Every control reachable from `control`, itself included."""
+    yield control
+    for name in ("content", "controls", "actions"):
+        child = getattr(control, name, None)
+        if isinstance(child, ft.Control):
+            yield from _all_controls(child)
+        elif isinstance(child, list):
+            for item in child:
+                if isinstance(item, ft.Control):
+                    yield from _all_controls(item)
+
+
+class TestLoginHelpOnlyInContext:
+    """The Chrome cookies instructions used to fill the main screen whenever Chrome was picked."""
+
+    def _built(self, page):
+        app = VideodlApp(page)
+        app.build_gui()
+        added = [c for call in page.add.call_args_list for c in call.args]
+        return app, {id(c) for top in added for c in _all_controls(top)}
+
+    def test_the_main_screen_does_not_carry_the_instructions(self, page):
+        app, on_screen = self._built(page)
+
+        assert id(app._chrome_cookies_info) not in on_screen
+        assert id(app._chrome_cookies_pick_btn) not in on_screen
+        assert id(app._login_help_icon) in on_screen
+
+    def test_an_error_a_login_would_fix_offers_the_help(self, page):
+        from core.error_report import ErrorReport
+
+        app, _ = self._built(page)
+        report = ErrorReport("needs an account", "trace", "yellow", False, True, needs_login=True)
+
+        app._show_error(report)
+        assert app.login_help_button.visible
+        app._open_login_help(None)
+        page.show_dialog.assert_called_with(app._login_help_dialog)
+
+        app._show_status("Preparing download...", None)
+        assert not app.login_help_button.visible
+
+    def test_other_errors_do_not(self, page):
+        from core.error_report import ErrorReport
+
+        app, _ = self._built(page)
+        app._show_error(ErrorReport("HTTP Error 404", "trace", "red", False, True))
+
+        assert not app.login_help_button.visible
+
+    def test_picking_a_cookies_file_selects_chrome_which_is_what_reads_it(self, page, tmp_path):
+        from gui.config import CK_COOKIES, CK_COOKIES_FILE, USER_OPTIONS
+
+        app, _ = self._built(page)
+        app.cookies.value = "Firefox"
+        cookies = tmp_path / "cookies.txt"
+        cookies.write_text("# Netscape HTTP Cookie File\n")
+
+        app._store_cookies_file(str(cookies))
+
+        assert app.cookies.value == "Chrome"
+        options = app.tomlconfig.config[USER_OPTIONS]
+        assert options[CK_COOKIES] == "Chrome"
+        assert options[CK_COOKIES_FILE] == str(cookies)
+
+
 class TestPasteUrl:
     """Flet 1.x has no page.get_clipboard: the only way to read it is to await Clipboard().get()."""
 

@@ -44,6 +44,7 @@ class GuiField(enum.Enum):
     original_video_placeholder = enum.auto()
     original_audio_placeholder = enum.auto()
     open_folder = enum.auto()
+    open_file = enum.auto()
     login_from = enum.auto()
     login_from_tooltip = enum.auto()
     login_from_none = enum.auto()
@@ -101,6 +102,11 @@ class GuiField(enum.Enum):
     queue_dialog_ok = enum.auto()
     queue_dialog_clear = enum.auto()
     queue_invalid_urls = enum.auto()
+
+    # System notification at the end of a download
+    notify_done = enum.auto()
+    notify_done_many = enum.auto()
+    notify_failed = enum.auto()
 
     # Error dialog
     error_copy = enum.auto()
@@ -374,9 +380,29 @@ def get_text(field: GuiField) -> str:
             Language.german: "Audiostream",
         },
         GuiField.open_folder: {
-            Language.english: "Open folder",
-            Language.french: "Ouvrir le dossier",
-            Language.german: "Ordner öffnen",
+            Language.english: "Show in folder",
+            Language.french: "Afficher dans le dossier",
+            Language.german: "Im Ordner anzeigen",
+        },
+        GuiField.open_file: {
+            Language.english: "Open file",
+            Language.french: "Ouvrir le fichier",
+            Language.german: "Datei öffnen",
+        },
+        GuiField.notify_done: {
+            Language.english: "Download finished",
+            Language.french: "Téléchargement terminé",
+            Language.german: "Download abgeschlossen",
+        },
+        GuiField.notify_done_many: {
+            Language.english: "{count} files downloaded",
+            Language.french: "{count} fichiers téléchargés",
+            Language.german: "{count} Dateien heruntergeladen",
+        },
+        GuiField.notify_failed: {
+            Language.english: "Download failed",
+            Language.french: "Échec du téléchargement",
+            Language.german: "Download fehlgeschlagen",
         },
         GuiField.login_from: {
             Language.english: "Login from",

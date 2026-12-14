@@ -38,6 +38,7 @@ sys.modules["i18n.lang"] = _mock_lang
 sys.modules.pop("core.download", None)
 
 import core.download as download_mod  # noqa: E402
+from core.config_types import DownloadedFile  # noqa: E402
 from core.download import (  # noqa: E402
     _STATUS_PATTERNS,
     MAX_RETRIES,
@@ -553,6 +554,48 @@ class TestIpv4RetryOnBotCheck:
         with pytest.raises(Exception, match="not a bot"):
             download(ydl, config, cancel, MagicMock())
         assert ydl.extract_info.call_count == 2
+
+
+class TestTheDownloadedFilesAreReported:
+    """download() says which files it left, after every post-processing step."""
+
+    def test_audio_only_reports_where_yt_dlp_put_the_extracted_audio(self):
+        info = {
+            "title": "A song",
+            "webpage_url": "https://example.com/watch?v=1",
+            "requested_downloads": [{"filepath": "/dl/A song.opus"}],
+        }
+        files = _finish_download(MagicMock(), info, _make_config(audio_only=True), MagicMock(), MagicMock())
+
+        assert files == [DownloadedFile("/dl/A song.opus", "A song", "https://example.com/watch?v=1")]
+
+    @patch("core.download.post_download", return_value="/dl/clip.mp4")
+    def test_a_video_reports_the_path_after_the_remux(self, mock_pd):
+        cancel = MagicMock()
+        cancel.is_cancelled.return_value = False
+        config = _make_config()
+
+        files = _finish_download(MagicMock(), {"title": "clip", "ext": "webm"}, config, cancel, MagicMock())
+
+        assert files == [DownloadedFile("/dl/clip.mp4", "clip", config.url)]
+
+    @patch("core.download.post_download", side_effect=["/dl/1.mp4", "/dl/2.mp4"])
+    def test_a_playlist_reports_each_entry_with_its_own_link(self, mock_pd):
+        cancel = MagicMock()
+        cancel.is_cancelled.return_value = False
+        entries = [
+            {"title": "one", "ext": "mp4", "webpage_url": "https://example.com/1"},
+            {"title": "two", "ext": "mp4", "webpage_url": "https://example.com/2"},
+        ]
+
+        files = _finish_download(
+            MagicMock(), {"_type": "playlist", "entries": entries}, _make_config(), cancel, MagicMock()
+        )
+
+        assert [(f.path, f.url) for f in files] == [
+            ("/dl/1.mp4", "https://example.com/1"),
+            ("/dl/2.mp4", "https://example.com/2"),
+        ]
 
 
 # The interleavings the model in verification/download_watchdog found broken, run on

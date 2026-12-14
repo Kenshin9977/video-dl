@@ -46,6 +46,7 @@ import runtime
 # pre-init values into this module if gui.app is ever imported before init_paths
 # runs (the macOS bundle patch does exactly that).
 import sys_vars
+from core.config_types import DownloadedFile
 from core.download import create_ydl, download
 from core.error_report import ErrorReport, build_error_report
 from core.progress import compute_progress, parse_quantity, parse_speed, timecodes_are_valid
@@ -93,6 +94,7 @@ from i18n.lang import (
     set_current_language,
 )
 from i18n.lang import get_text as gt
+from utils.notify import notify
 from utils.parse_util import simple_traverse, validate_url
 from utils.sponsor_block_dict import CATEGORIES
 from utils.sys_utils import APP_VERSION, PLATFORM, get_default_download_path
@@ -614,12 +616,25 @@ class VideodlApp:
             disabled=True,
             visible=False,
         )
+        # After a download: open what it made, or show it in its folder. Desktop only,
+        # Android has no way to hand a file to another app from Flet.
+        self.open_file_button = Button(
+            content=Icon(Icons.PLAY_CIRCLE_OUTLINE),
+            tooltip=gt(GF.open_file),
+            on_click=self._open_file_clicked,
+            visible=False,
+        )
         self.open_folder_button = Button(
             content=Icon(Icons.FOLDER_OPEN),
             tooltip=gt(GF.open_folder),
             on_click=self._open_folder_clicked,
             visible=False,
         )
+        # The files the last download left, where they ended up after post-processing.
+        self._last_files: list[DownloadedFile] = []
+        # Tracked from the window's focus events: a download that ends while the user
+        # is elsewhere says so with a system notification.
+        self._window_focused = True
         self._error_report: ErrorReport | None = None
         # Errors can run long ("[generic] ...: Unable to download webpage: HTTP Error
         # 404 ..."). On one unbroken line they overflowed the button row by hundreds
@@ -1005,6 +1020,7 @@ class VideodlApp:
         self.login_help_button.content = gt(GF.login_help)
         self.download_status_banner.tooltip = gt(GF.error_click_for_details)
         self.open_folder_button.tooltip = gt(GF.open_folder)
+        self.open_file_button.tooltip = gt(GF.open_file)
         self.queue_button.tooltip = gt(GF.queue_button_tooltip)
         self._queue_textfield.hint_text = gt(GF.queue_dialog_hint)
         self.advanced_section.title = gt(GF.advanced)
@@ -1659,6 +1675,8 @@ class VideodlApp:
 
     def _download_clicked(self, event):
         self.open_folder_button.visible = False
+        self.open_file_button.visible = False
+        self._last_files = []
         has_main_url = validate_url(self.media_link.value)
         if not has_main_url and not self._url_queue:
             self._show_status(gt(GF.unsupported_url), "yellow")
@@ -1692,6 +1710,8 @@ class VideodlApp:
         cancel_token = _AppCancelToken(self._cancel_requested)
         progress_cb = _AppProgressCallback(self)
         status_cb = _AppStatusCallback(self)
+        downloaded: list[DownloadedFile] = []
+        last_report: ErrorReport | None = None
         ydl_opts = self._gen_ydl_opts()
         try:
             ydl = await asyncio.to_thread(create_ydl, ydl_opts, status_cb, sys_vars.FF_PATH)
@@ -1699,6 +1719,7 @@ class VideodlApp:
             report = build_error_report(e)
             logger.error(report.short_message)
             self._show_error(report)
+            self._notify_end([], report)
             self._download_done.set()
             self._ui_dirty.set()
             await ui_task
@@ -1734,7 +1755,7 @@ class VideodlApp:
                 ydl_opts=ydl_opts,
             )
             try:
-                await asyncio.to_thread(download, ydl, config, cancel_token, progress_cb)
+                downloaded += await asyncio.to_thread(download, ydl, config, cancel_token, progress_cb)
                 completed_urls.append(url)
                 if url in self._url_queue:
                     self._url_queue.remove(url)
@@ -1744,13 +1765,15 @@ class VideodlApp:
                 report = build_error_report(e)
                 logger.error(report.short_message)
                 self._show_error(report)
+                last_report = report
                 error_occurred = True
                 if report.should_break:
                     break
         if not error_occurred:
             logger.info("All downloads completed")
             self._show_status(gt(GF.dl_finish), "green")
-            self.open_folder_button.visible = True
+            self._show_file_actions(downloaded)
+        self._notify_end(downloaded, last_report)
         # Only remove completed URLs from the queue (keep pending ones on cancel)
         self._url_queue = [u for u in self._url_queue if u not in completed_urls]
         self._update_queue_badge()
@@ -1800,8 +1823,44 @@ class VideodlApp:
         self._resize_window()
         self.page.update()
 
+    def _show_file_actions(self, files: list[DownloadedFile]):
+        """Offer to open what a download made. One file opens; several are shown in their folder."""
+        self._last_files = files
+        self.open_folder_button.visible = True
+        self.open_file_button.visible = len(files) == 1
+
+    def _open_file_clicked(self, e):
+        if self._last_files and os.path.isfile(self._last_files[-1].path):
+            runtime.get_paths().open_file(self._last_files[-1].path)
+
     def _open_folder_clicked(self, e):
-        runtime.get_paths().open_folder(self.download_path_text.value)
+        if self._last_files and os.path.isfile(self._last_files[-1].path):
+            runtime.get_paths().reveal_file(self._last_files[-1].path)
+        else:
+            runtime.get_paths().open_folder(self.download_path_text.value)
+
+    def _on_window_event(self, e):
+        if e.type == ft.WindowEventType.FOCUS:
+            self._window_focused = True
+        elif e.type == ft.WindowEventType.BLUR:
+            self._window_focused = False
+
+    def _notify_end(self, files: list[DownloadedFile], report: ErrorReport | None):
+        """A system notification for a download that ended while the user was elsewhere.
+
+        Desktop only (see utils/notify.py), and never for a cancel: the user was here.
+        """
+        if self._mobile or self._window_focused or self._cancel_requested.is_set():
+            return
+        if report is not None:
+            title, body = gt(GF.notify_failed), report.short_message
+        elif len(files) == 1:
+            title, body = gt(GF.notify_done), files[0].title or os.path.basename(files[0].path)
+        elif files:
+            title, body = gt(GF.notify_done), gt(GF.notify_done_many).format(count=len(files))
+        else:
+            title, body = gt(GF.notify_done), gt(GF.dl_finish)
+        notify(PLATFORM, title, body)
 
     def _cancel_clicked(self, e):
         self._cancel_requested.set()
@@ -1837,7 +1896,7 @@ class VideodlApp:
                     self.download_status_banner,
                     self.download_status_text,
                     self.login_help_button,
-                    *([] if self._mobile else [self.open_folder_button]),
+                    *([] if self._mobile else [self.open_file_button, self.open_folder_button]),
                 ]
             ),
             self.download_progress,
@@ -1853,6 +1912,7 @@ class VideodlApp:
                 )
             )
         else:
+            self.page.window.on_event = self._on_window_event
             self.page.add(*controls)
 
     def check_for_update(self):

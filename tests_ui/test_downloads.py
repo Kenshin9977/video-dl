@@ -19,6 +19,9 @@ async def test_a_download_lands_on_disk(tester, server, download_dir):
     await wait_for_file(tester, download_dir, {".mp4"})
     await wait_for(tester, exact("Download finished."))
     await wait_idle(tester)
+    # What it made is one click away.
+    assert (await tester.find_by_tooltip("Open file")).count == 1
+    assert (await tester.find_by_tooltip("Show in folder")).count == 1
 
 
 async def test_cancel_stops_a_download(tester, server):

@@ -39,6 +39,7 @@ Toutes les [versions](https://github.com/Kenshin9977/video-dl/releases) sont ici
 - **Des playlists entières**, ou exactement les éléments que vous désignez.
 - **Les vidéos qui demandent une connexion**, avec les cookies de votre navigateur. Quand un téléchargement échoue faute de connexion, un bouton *Aide à la connexion* apparaît à côté de l'erreur et explique quoi faire (il est aussi dans Avancé, à côté de *Connexion depuis*). Sous Windows, Chrome 127+ chiffre ses cookies pour que lui seul puisse les lire : exportez un `cookies.txt` et donnez-le à l'application, ou utilisez Firefox ou Edge, qu'elle lit directement.
 - **Les sous-titres**, et un proxy si vous en avez besoin.
+- **Vous prévient quand c'est fini.** Une notification système quand un téléchargement se termine ou échoue pendant que la fenêtre est en arrière-plan (Windows, macOS, et Linux avec `notify-send`), et des boutons pour ouvrir le fichier ou l'afficher dans son dossier.
 - **Plusieurs liens d'affilée** : mettez-les en file avec le bouton `+`.
 - Les téléchargements passent par **aria2c** sur plusieurs connexions, et les deux barres, celle du téléchargement et celle du traitement, avancent vraiment.
 - Français, anglais et allemand. Clair et sombre.

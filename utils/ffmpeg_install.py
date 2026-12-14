@@ -54,9 +54,11 @@ def ffmpeg_progress_page(page: ft.Page) -> None:
     folder_path = os.path.join(os.getenv("LOCALAPPDATA", ""), "video-dl")
     page.title = "FFmpeg installation progress"
     progress_bar = ft.ProgressBar(width=300)
+    # ProgressBar has no label in Flet 1.x, so the percentage gets a Text of its own.
+    progress_text = ft.Text()
     download_text = ft.Text(f"Downloading FFmpeg to: {folder_path}", size=16)
 
-    page.add(download_text, progress_bar)
+    page.add(download_text, progress_bar, progress_text)
     page.update()
 
     def reporthook(block_num, block_size, total_size):
@@ -64,7 +66,7 @@ def ffmpeg_progress_page(page: ft.Page) -> None:
         if total_size > 0:
             percent = downloaded / total_size
             progress_bar.value = percent
-            progress_bar.label = f"{percent * 100:.2f}%"  # type: ignore[attr-defined]
+            progress_text.value = f"{percent * 100:.2f}%"
             page.update()
 
     def install_ffmpeg():
@@ -86,7 +88,7 @@ def ffmpeg_progress_page(page: ft.Page) -> None:
             os.remove(zip_path)
 
             progress_bar.value = 1.0
-            progress_bar.label = "Download complete"  # type: ignore[attr-defined]
+            progress_text.value = "Download complete"
             page.update()
 
         except Exception as e:

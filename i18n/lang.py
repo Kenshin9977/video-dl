@@ -51,6 +51,14 @@ class GuiField(enum.Enum):
     proxy = enum.auto()
     proxy_placeholder = enum.auto()
 
+    # Presets
+    preset = enum.auto()
+    preset_tooltip = enum.auto()
+    preset_editing = enum.auto()
+    preset_music = enum.auto()
+    preset_best = enum.auto()
+    preset_custom = enum.auto()
+
     # Main window properties
     width = enum.auto()
 
@@ -549,6 +557,36 @@ def get_text(field: GuiField) -> str:
             Language.english: "Click for details",
             Language.french: "Cliquer pour les détails",
             Language.german: "Klicken für Details",
+        },
+        GuiField.preset: {
+            Language.english: "Preset",
+            Language.french: "Préréglage",
+            Language.german: "Voreinstellung",
+        },
+        GuiField.preset_tooltip: {
+            Language.english: "Sets the options below in one go",
+            Language.french: "Règle les options ci-dessous d'un coup",
+            Language.german: "Stellt die Optionen unten auf einmal ein",
+        },
+        GuiField.preset_editing: {
+            Language.english: "For editing",
+            Language.french: "Pour le montage",
+            Language.german: "Für den Schnitt",
+        },
+        GuiField.preset_music: {
+            Language.english: "Music",
+            Language.french: "Musique",
+            Language.german: "Musik",
+        },
+        GuiField.preset_best: {
+            Language.english: "Best quality",
+            Language.french: "Meilleure qualité",
+            Language.german: "Beste Qualität",
+        },
+        GuiField.preset_custom: {
+            Language.english: "Custom",
+            Language.french: "Personnalisé",
+            Language.german: "Benutzerdefiniert",
         },
         GuiField.width: {
             Language.english: 530,

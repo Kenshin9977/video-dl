@@ -164,8 +164,10 @@ class TestProgressReporting:
         downloader = _downloader()
         rpc = [ConnectionError("refused")] * aria2c_progress._RPC_STARTUP_ATTEMPTS
 
+        # Running through every readiness check, then exiting.
+        process = _fake_process([None] * aria2c_progress._RPC_STARTUP_ATTEMPTS + [0])
         with patch("time.sleep"):
-            _, _, returncode = self._run(downloader, _fake_process([None]), rpc)
+            _, _, returncode = self._run(downloader, process, rpc)
 
         assert returncode == 0
         downloader._hook_progress.assert_not_called()
@@ -184,10 +186,11 @@ class TestProgressReporting:
         downloader._hook_progress.side_effect = lambda status, info: reports.append(dict(status))
 
         answers = [None, ConnectionError("gone")]
-        _, _, returncode = self._run(downloader, _fake_process([None, None]), answers)
+        with patch("time.sleep"):
+            _, _, returncode = self._run(downloader, _fake_process([None, None, None, 0]), answers)
 
         assert returncode == 0
-        assert len(reports) == 1, "only the initial report, then it goes blind but does not crash"
+        assert len(reports) == 1, "only the initial report: no file to watch here, and no crash"
         assert any("connection lost" in str(c) for c in downloader.to_screen.call_args_list)
 
     def test_gives_no_eta_when_the_size_is_unknown(self):
@@ -223,6 +226,89 @@ class TestProgressReporting:
         assert returncode == 0
         process.wait.assert_called()
         assert any("no download at all" in str(c) for c in downloader.to_screen.call_args_list)
+
+
+class TestWithoutRpc:
+    """aria2c with no RPC server to ask: watched through its file, and stoppable.
+
+    It used to be waited on blind, with process.communicate(): no hook ran, so a
+    cancel never reached it and the stall watchdog took a healthy download for a hung
+    one. verification/download_watchdog has the model that found it.
+    """
+
+    def setup_method(self):
+        from yt_dlp.utils import traverse_obj
+
+        self.traverse_obj = traverse_obj
+
+    def _run(self, downloader, process, info_dict, sleep, abort=None):
+        import contextvars
+
+        from core.callbacks import attempt_abort
+
+        ctx = contextvars.copy_context()
+        if abort is not None:
+            ctx.run(attempt_abort.set, abort)
+        with patch("time.sleep", side_effect=sleep):
+            return ctx.run(
+                _download_with_progress, downloader, ["aria2c"], info_dict, _popen_returning(process), self.traverse_obj
+            )
+
+    def test_reports_every_write_and_nothing_once_the_file_stops_changing(self, tmp_path):
+        part = tmp_path / "video.mp4.part"
+        info_dict = {"_filename": "video.mp4", "__videodl_tmpfilename": str(part)}
+        downloader = _downloader()
+        reports = []
+        downloader._hook_progress.side_effect = lambda status, info: reports.append(status["downloaded_bytes"])
+
+        # aria2c's 16 connections write at spread offsets: the second write lands
+        # inside the file, so only the modification time says it moved.
+        def write_at_end(n):
+            with open(part, "ab") as f:
+                f.write(b"x" * n)
+
+        def write_inside():
+            with open(part, "r+b") as f:
+                f.write(b"y")
+            st = os.stat(part)
+            os.utime(part, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+
+        steps = iter([lambda: write_at_end(1000), write_inside, None, None, None])
+
+        def sleep(_):
+            step = next(steps, None)
+            if step:
+                step()
+
+        _, _, returncode = self._run(downloader, _fake_process([None] * 6 + [0]), info_dict, sleep)
+
+        assert returncode == 0
+        assert reports == [1000, 1000], "one report per write, none while the file sits still"
+
+    def test_a_stopped_attempt_kills_aria2c(self, tmp_path):
+        abort = threading.Event()
+        process = _fake_process([None])
+        info_dict = {"_filename": "video.mp4", "__videodl_tmpfilename": str(tmp_path / "video.mp4.part")}
+
+        with pytest.raises(aria2c_progress.DownloadCancelled):
+            self._run(_downloader(), process, info_dict, sleep=lambda _: abort.set(), abort=abort)
+
+        process.kill.assert_called_once()
+
+    def test_an_attempt_stopped_before_aria2c_starts_never_starts_it(self):
+        abort = threading.Event()
+        abort.set()
+        popen = MagicMock()
+
+        import contextvars
+
+        from core.callbacks import attempt_abort
+
+        ctx = contextvars.copy_context()
+        ctx.run(attempt_abort.set, abort)
+        with pytest.raises(aria2c_progress.DownloadCancelled):
+            ctx.run(_download_with_progress, _downloader(), ["aria2c"], {}, popen, self.traverse_obj)
+        popen.assert_not_called()
 
 
 @pytest.mark.skipif(not shutil.which("aria2c"), reason="aria2c not on PATH")

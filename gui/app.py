@@ -68,12 +68,14 @@ from gui.config import (
     CK_ACODEC,
     CK_AUDIO_ONLY,
     CK_CHECK_UPDATES,
+    CK_CLIPBOARD_LINK,
     CK_COOKIES,
     CK_COOKIES_FILE,
     CK_DEST_FOLDER,
     CK_FRAMERATE,
     CK_INDICES,
     CK_LANGUAGE,
+    CK_LAST_OFFERED_LINK,
     CK_NLE_READY,
     CK_ORIGINAL,
     CK_PLAYLIST,
@@ -98,7 +100,7 @@ from i18n.lang import (
 )
 from i18n.lang import get_text as gt
 from utils.notify import notify
-from utils.parse_util import simple_traverse, validate_url
+from utils.parse_util import link_from_clipboard, simple_traverse, validate_url
 from utils.sponsor_block_dict import CATEGORIES
 from utils.sys_utils import APP_VERSION, PLATFORM, get_default_download_path
 from videodl_logger import get_log_dir
@@ -222,7 +224,7 @@ class VideodlApp:
         )
         self.page.theme_mode = ThemeMode.DARK if is_dark else ThemeMode.LIGHT
         self._height_collapsed = 518
-        self._height_advanced = 330
+        self._height_advanced = 370
         self._height_download = 120
         self._height_preview = 78
         if not self._mobile:
@@ -410,6 +412,15 @@ class VideodlApp:
             label=gt(GF.check_updates),
             data=CK_CHECK_UPDATES,
             value=True,
+            on_change=self._option_change,
+        )
+        # Fill the empty link field with a link just copied, when the window comes back
+        # to the front or the app starts.
+        self.clipboard_link = Checkbox(
+            label=gt(GF.clipboard_link),
+            data=CK_CLIPBOARD_LINK,
+            value=True,
+            tooltip=gt(GF.clipboard_link_tooltip),
             on_change=self._option_change,
         )
         self.subtitles = Checkbox(
@@ -792,6 +803,7 @@ class VideodlApp:
             Row(controls=[self._proxy_field]),
             *timecode_rows,
         ]
+        rows.append(Row(controls=[self.clipboard_link]))
         if self._mobile:
             rows.append(Row(controls=[self.check_updates]))
         return rows
@@ -1059,6 +1071,8 @@ class VideodlApp:
         self.cookies.tooltip = gt(GF.login_from_tooltip)
         self._proxy_field.label = gt(GF.proxy)
         self.check_updates.label = gt(GF.check_updates)
+        self.clipboard_link.label = gt(GF.clipboard_link)
+        self.clipboard_link.tooltip = gt(GF.clipboard_link_tooltip)
         self._proxy_field.hint_text = gt(GF.proxy_placeholder)
         # These four were left out, so the whole Chrome cookies help stayed in the
         # system language: it never followed the language the user picked, nor the one
@@ -1144,6 +1158,39 @@ class VideodlApp:
             self.media_link.value = url.strip()
             self._url_validate(self.media_link.value)
             self.page.update()
+
+    def offer_clipboard_link(self):
+        """Look at the clipboard soon, from any thread or event handler."""
+        self.page.run_task(self._offer_clipboard_link)
+
+    async def _offer_clipboard_link(self):
+        """Fill the empty link field with a link the user just copied.
+
+        Filled rather than suggested: the field is empty, so nothing is lost, and the
+        clear button undoes it. Never over something typed, never while a download
+        runs (the field is disabled then), and never the same link twice: the last
+        one offered or downloaded is remembered, so clearing the field sticks.
+        """
+        options = self.tomlconfig.config[USER_OPTIONS]
+        if not self.clipboard_link.value or self.media_link.value or self.media_link.disabled:
+            return
+        try:
+            text = await Clipboard().get()
+        except Exception as e:
+            logger.debug("Clipboard unreadable: %s", e)
+            return
+        link = link_from_clipboard(text, options.get(CK_LAST_OFFERED_LINK, ""))
+        # Typed into while the clipboard was being read: theirs wins.
+        if not link or self.media_link.value or self.media_link.disabled:
+            return
+        self.tomlconfig.update(CK_LAST_OFFERED_LINK, link)
+        self.media_link.value = link
+        self._url_validate(link)
+
+    def _on_lifecycle_change(self, e):
+        # Android has no window focus: coming back to the front is the moment.
+        if e.state == ft.AppLifecycleState.RESUME:
+            self.offer_clipboard_link()
 
     def _clear_url(self, e):
         self.media_link.value = ""
@@ -1625,6 +1672,7 @@ class VideodlApp:
                 self.song_only,
                 self.subtitles,
                 self.cookies,
+                self.clipboard_link,
                 self.video_codec,
                 self.audio_codec,
                 self.original_checkbox,
@@ -1857,6 +1905,9 @@ class VideodlApp:
         self.page.update()
 
     def _download_clicked(self, event):
+        # A link downloaded is never offered from the clipboard again.
+        if validate_url(self.media_link.value or ""):
+            self.tomlconfig.update(CK_LAST_OFFERED_LINK, self.media_link.value)
         self.open_folder_button.visible = False
         self.open_file_button.visible = False
         self._last_files = []
@@ -2025,6 +2076,7 @@ class VideodlApp:
     def _on_window_event(self, e):
         if e.type == ft.WindowEventType.FOCUS:
             self._window_focused = True
+            self.offer_clipboard_link()
         elif e.type == ft.WindowEventType.BLUR:
             self._window_focused = False
 
@@ -2088,6 +2140,7 @@ class VideodlApp:
             self.process_progress,
         ]
         if self._mobile:
+            self.page.on_app_lifecycle_state_change = self._on_lifecycle_change
             self.page.padding = 0
             self.page.add(
                 ft.SafeArea(
@@ -2164,6 +2217,7 @@ class VideodlApp:
         self.cookies.value = options[CK_COOKIES]
         self._proxy_field.value = options.get(CK_PROXY, "")
         self.check_updates.value = options.get(CK_CHECK_UPDATES, True)
+        self.clipboard_link.value = options.get(CK_CLIPBOARD_LINK, True)
         self._update_login_help_hint()
         self.preset.value = self._current_preset()
         self.indices.disabled = not self.playlist.value
@@ -2185,6 +2239,7 @@ def videodl_fletgui(page: Page):
     videodl_app = VideodlApp(page)
     videodl_app.build_gui()
     videodl_app.load_config()
+    videodl_app.offer_clipboard_link()
 
 
 def _patch_flet_macos_bundle():
@@ -2292,6 +2347,7 @@ def _videodl_fletgui_mobile(page: Page):
     videodl_app = VideodlApp(page, mobile=True)
     videodl_app.build_gui()
     videodl_app.load_config()
+    videodl_app.offer_clipboard_link()
     videodl_app.check_for_update()
 
 

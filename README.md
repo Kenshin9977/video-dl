@@ -32,6 +32,7 @@ Every [release](https://github.com/Kenshin9977/video-dl/releases) is here. The a
 ## What it does
 
 - **Downloads from anything yt-dlp supports.** [The list](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md) is long.
+- **Picks up the link you just copied.** When the link field is empty and you come back to the window (or start the app), a link from the clipboard fills it. Never over what you typed, never the same link twice; it can be turned off in Advanced.
 - **Hands you an editable file.** *NLE Ready* remuxes the video when the codec is already one your editor likes, which is instant and lossless, and re-encodes only when it has to. Hardware encoders (NVENC, QuickSync, AMF, VideoToolbox) are detected and used instead of your CPU.
 - **Presets** for the usual cases: *For editing* (NLE Ready, 1080p), *Music* (audio only, no conversion), *Best quality* (the highest resolution, left as downloaded). Change an option by hand and it says *Custom*. The choice is remembered.
 - **Picks the quality you asked for**, and the closest one below when it does not exist.

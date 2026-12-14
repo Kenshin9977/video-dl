@@ -27,3 +27,20 @@ def validate_url(url: str) -> bool:
         return bool(result.scheme and result.netloc)
     except ValueError:
         return False
+
+
+def link_from_clipboard(text: str | None, already_offered: str = "") -> str | None:
+    """The link to fill the empty link field with, from what the clipboard holds.
+
+    Only one web link, alone on its line: anything else (a sentence, several links,
+    a file path, a custom scheme) is not something the user meant to download. And
+    never the link already offered or downloaded: clearing the field must stick.
+    """
+    if not text:
+        return None
+    candidate = text.strip()
+    if not candidate or any(c.isspace() for c in candidate) or candidate == already_offered:
+        return None
+    if not validate_url(candidate) or urlparse(candidate).scheme.lower() not in ("http", "https"):
+        return None
+    return candidate

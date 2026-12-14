@@ -387,3 +387,11 @@ class TestPresets:
         restarted.load_config()
         assert restarted.preset.value == "music"
         assert restarted.audio_only.value is True
+
+
+def test_the_desktop_window_scrolls_rather_than_overflow(page):
+    """With presets, Advanced open no longer fits a 700 px tall screen (the UI tests' window)."""
+    app = VideodlApp(page)
+    app.build_gui()
+
+    assert page.scroll == ft.ScrollMode.AUTO

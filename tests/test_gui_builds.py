@@ -312,3 +312,41 @@ class TestPreviewCard:
         app._url_validate("https://example.com/other")
 
         assert app._preview_info is None
+
+
+class TestPasteUrl:
+    """Flet 1.x has no page.get_clipboard: the only way to read it is to await Clipboard().get()."""
+
+    @pytest.fixture
+    def clipboard(self, monkeypatch):
+        import gui.app
+
+        content = {"text": None}
+
+        class FakeClipboard:
+            async def get(self):
+                return content["text"]
+
+        monkeypatch.setattr(gui.app, "Clipboard", FakeClipboard)
+        return content
+
+    def test_pasting_puts_the_stripped_clipboard_in_the_link_field(self, page, clipboard):
+        import asyncio
+
+        app = VideodlApp(page)
+        clipboard["text"] = "  not a link  \n"
+
+        asyncio.run(app._paste_url(None))
+
+        assert app.media_link.value == "not a link"
+        assert app.media_link.border_color == "red"
+
+    def test_an_empty_clipboard_leaves_the_field_alone(self, page, clipboard):
+        import asyncio
+
+        app = VideodlApp(page)
+        app.media_link.value = "kept"
+
+        asyncio.run(app._paste_url(None))
+
+        assert app.media_link.value == "kept"

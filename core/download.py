@@ -18,7 +18,7 @@ from yt_dlp.utils import DownloadCancelled as YtdlpDownloadCancelled
 
 import runtime
 from core import aria2c_progress, ffmpegfd_progress, vk_extractor, ytdlp_patch
-from core.callbacks import CancelToken, ProgressCallback, StatusCallback
+from core.callbacks import CancelToken, ProgressCallback, StatusCallback, attempt_abort, attempt_aborted
 from core.config_types import DownloadConfig
 from core.encode import post_process_dl
 from core.error_report import is_bot_check
@@ -30,8 +30,14 @@ logger = logging.getLogger("videodl")
 
 
 STALL_TIMEOUT = 120  # seconds without any progress before considered hung
+# How long a stopped attempt gets to end before the download is given up on. Every
+# downloader checks the stop signal within a second; this only runs out on a thread
+# stuck where nothing checks it, and then retrying would only start a second one.
+ABORT_GRACE = 60
+WATCH_POLL: float = 5  # seconds between two looks at a running attempt
+CANCEL_JOIN: float = 10  # seconds a cancelled attempt gets to end before DownloadCancelled is raised
 MAX_RETRIES = 3
-BASE_BACKOFF = 5  # seconds, doubles each retry
+BASE_BACKOFF: float = 5  # seconds, doubles each retry
 
 _STATUS_PATTERNS = [
     (re.compile(r"Extracting cookies from", re.IGNORECASE), GF.extracting_cookies),
@@ -108,7 +114,16 @@ def create_ydl(
 
     ydl = YoutubeDL(ydl_opts)
     vk_extractor.register(ydl)
+    # Native downloads and post-processing stop at their next hook once their attempt
+    # is told to, even one abandoned by a cancel after the GUI has moved on.
+    ydl.add_progress_hook(_stop_if_attempt_aborted)
+    ydl.add_postprocessor_hook(_stop_if_attempt_aborted)
     return ydl
+
+
+def _stop_if_attempt_aborted(_status) -> None:
+    if attempt_aborted():
+        raise YtdlpDownloadCancelled
 
 
 def _get_child_pids() -> set[int]:
@@ -213,6 +228,21 @@ def force_ipv4(ydl: YoutubeDL) -> None:
         del ydl._request_director
 
 
+def _wait_for_attempt_to_end(t: threading.Thread, cancel: CancelToken, url: str) -> None:
+    """Wait for a stopped attempt's thread to end, so the next one never overlaps it."""
+    deadline = time.monotonic() + ABORT_GRACE
+    while t.is_alive():
+        if cancel.is_cancelled():
+            t.join(timeout=CANCEL_JOIN)
+            raise DownloadCancelled
+        if time.monotonic() > deadline:
+            logger.warning(
+                "Attempt on %s did not stop within %ds; giving up rather than overlapping it", url, ABORT_GRACE
+            )
+            raise DownloadTimeout(url)
+        t.join(timeout=min(1, WATCH_POLL))
+
+
 def _extract_with_retries(ydl: YoutubeDL, config: DownloadConfig, cancel: CancelToken, stall: _StallDetector):
     """Run the extraction and download in a thread, retrying when the watchdog fires."""
 
@@ -233,26 +263,41 @@ def _extract_with_retries(ydl: YoutubeDL, config: DownloadConfig, cancel: Cancel
             except BaseException as e:
                 error.append(e)  # noqa: B023
 
+        # This attempt's own stop signal, set in its thread's context: the aria2c wait
+        # loops and _stop_if_attempt_aborted read it there. Killing child processes
+        # needs pgrep, which Windows does not have; this works everywhere and stops
+        # only this attempt's own downloader.
+        abort = threading.Event()
         ctx = contextvars.copy_context()
+        ctx.run(attempt_abort.set, abort)
         t = threading.Thread(target=ctx.run, args=(target,), daemon=True)
         t.start()
 
         # Poll until thread finishes or stall detected
+        watchdog_fired = False
         while t.is_alive():
-            t.join(timeout=5)
+            t.join(timeout=WATCH_POLL)
             if not t.is_alive():
                 break
             if cancel.is_cancelled():
+                abort.set()
                 _kill_new_children(children_before)
-                t.join(timeout=10)
+                t.join(timeout=CANCEL_JOIN)
                 raise DownloadCancelled
             if stall.is_stalled():
-                logger.warning("No progress for %ds on %s - killing child processes", STALL_TIMEOUT, config.url)
+                logger.warning("No progress for %ds on %s - stopping this attempt", STALL_TIMEOUT, config.url)
+                watchdog_fired = True
+                abort.set()
                 _kill_new_children(children_before)
-                t.join(timeout=10)
+                _wait_for_attempt_to_end(t, cancel, config.url)
                 break
 
-        if t.is_alive() or (error and stall.is_stalled()):
+        # Never retry while this attempt is still running: both would download the
+        # same file through the same YoutubeDL. _wait_for_attempt_to_end only returns
+        # once the thread is gone. The verdict is the watchdog firing, not
+        # stall.is_stalled() read again: a hook firing while the attempt winds down
+        # resets that, and the stopped attempt then reads as a cancel by the user.
+        if (watchdog_fired and (error or not result)) or (error and stall.is_stalled()):
             # Stall timeout - retry
             last_exc = error[0] if error else TimeoutError(f"stalled for {STALL_TIMEOUT}s on {config.url}")
             backoff = BASE_BACKOFF * (2**attempt)

@@ -56,3 +56,24 @@ async def test_audio_only_keeps_just_the_sound(tester, server, download_dir):
         assert not [f for f in download_dir.iterdir() if f.suffix == ".mp4"]
     finally:
         await tester.tap(await tester.find_by_text("Audio only"))
+
+
+async def test_a_batch_shows_how_each_link_went(tester, server, download_dir):
+    await tester.tap(await tester.find_by_tooltip("Add URLs to queue"))
+    await wait_for(tester, exact("Download queue"))
+    await tester.enter_text(await tester.find_by_key("queue_urls"), f"{server}/sample.mp4\n{server}/nothing-here.mp4")
+    await tester.tap(await tester.find_by_tooltip("Add to the queue"))
+    await tester.tap(await tester.find_by_text("Close"))
+    await wait_gone(tester, exact("Download queue"))
+
+    await tester.tap(await tester.find_by_key("download_button"))
+    await wait_for_file(tester, download_dir, {".mp4"})
+    await wait_for(tester, "HTTP Error 404", timeout=20)
+    await wait_idle(tester)
+
+    await tester.tap(await tester.find_by_tooltip("Add URLs to queue"))
+    await wait_for(tester, exact("Done"))
+    assert (await tester.find_by_tooltip("Retry")).count == 1
+    await tester.tap(await tester.find_by_text("Clear"))
+    await tester.tap(await tester.find_by_text("Close"))
+    await wait_gone(tester, exact("Download queue"))

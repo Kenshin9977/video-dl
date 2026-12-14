@@ -43,7 +43,7 @@ Every [release](https://github.com/Kenshin9977/video-dl/releases) is here. The a
 - **Videos that need a login**, using the cookies from your browser. When a download fails for want of one, a *Login help* button shows up next to the error and walks you through it (it is also in Advanced, next to *Login from*). On Windows, Chrome 127+ encrypts its cookie store so that only Chrome can read it: export a `cookies.txt` and hand it to the app, or use Firefox or Edge, which it can read directly.
 - **Subtitles**, and a proxy if you need one.
 - **Tells you when it is done.** A system notification when a download finishes or fails while the window is in the background (Windows, macOS, and Linux with `notify-send`), and buttons to open the file or show it in its folder.
-- **Several links at a time**: queue them up with the `+` button.
+- **Several links at a time**: the `+` button opens the queue. Paste one link or many, and each shows where it stands (waiting, downloading with its progress, done, or failed with the reason), with a button to remove it or retry it. Links added while a batch runs join it.
 - Downloads run through **aria2c** over several connections, and both bars, the download and the processing one, actually move.
 - English, French and German. Light and dark.
 

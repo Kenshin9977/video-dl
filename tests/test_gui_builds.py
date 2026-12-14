@@ -537,6 +537,144 @@ class TestLinkFromClipboard:
         page.run_task.assert_called_once_with(app._offer_clipboard_link)
 
 
+class TestQueue:
+    """The batch runs through the queue, and the list shows where each link stands."""
+
+    def _app(self, page, monkeypatch, outcomes):
+        import gui.app
+        from core.config_types import DownloadedFile
+
+        app = VideodlApp(page)
+        app.build_gui()
+        monkeypatch.setattr(app, "_schedule_preview", lambda url: None)
+        monkeypatch.setattr(gui.app, "notify", lambda *a: None)
+        monkeypatch.setattr(gui.app, "create_ydl", lambda *a: MagicMock())
+        tried = []
+
+        def fake_download(ydl, config, cancel, progress_cb):
+            tried.append(config.url)
+            outcome = outcomes.get(config.url, "ok")
+            if isinstance(outcome, Exception):
+                raise outcome
+            if callable(outcome):
+                outcome()
+            return [DownloadedFile(f"/dl/{len(tried)}.mp4", f"Title {len(tried)}", config.url)]
+
+        monkeypatch.setattr(gui.app, "download", fake_download)
+        return app, tried
+
+    def _run(self, app, include_main=True):
+        import asyncio
+
+        app._include_main = include_main
+        app._cancel_requested.clear()
+        asyncio.run(app._run_download_async())
+
+    def test_one_failure_does_not_stop_the_batch(self, page, monkeypatch):
+        from gui.download_queue import DONE, ERROR
+
+        app, tried = self._app(page, monkeypatch, {"https://b.example/2": Exception("HTTP Error 404")})
+        app._queue.add_text("https://a.example/1\nhttps://b.example/2\nhttps://c.example/3")
+
+        self._run(app)
+
+        assert tried == ["https://a.example/1", "https://b.example/2", "https://c.example/3"]
+        assert [i.status for i in app._queue.items] == [DONE, ERROR, DONE]
+        assert "HTTP Error 404" in app._queue.items[1].message
+        assert app._queue.items[0].message == "Title 1"
+        assert app.queue_button.badge.label == "1"
+
+    def test_the_link_in_the_field_goes_first_and_shows_in_the_list(self, page, monkeypatch):
+        app, tried = self._app(page, monkeypatch, {})
+        app.media_link.value = "https://main.example/v"
+        app._queue.add_text("https://a.example/1")
+
+        self._run(app)
+
+        assert tried == ["https://main.example/v", "https://a.example/1"]
+        assert [i.url for i in app._queue.items] == ["https://main.example/v", "https://a.example/1"]
+
+    def test_a_single_download_stays_out_of_the_list(self, page, monkeypatch):
+        app, tried = self._app(page, monkeypatch, {})
+        app.media_link.value = "https://main.example/v"
+
+        self._run(app)
+
+        assert tried == ["https://main.example/v"]
+        assert app._queue.items == []
+
+    def test_a_link_added_while_it_runs_is_downloaded_too(self, page, monkeypatch):
+        holder = {}
+        app, tried = self._app(
+            page, monkeypatch, {"https://a.example/1": lambda: holder["app"]._queue.add("https://late.example/2")}
+        )
+        holder["app"] = app
+        app._queue.add_text("https://a.example/1")
+
+        self._run(app)
+
+        assert tried == ["https://a.example/1", "https://late.example/2"]
+
+    def test_retry_when_idle_downloads_just_that_one(self, page, monkeypatch):
+        from gui.download_queue import WAITING
+
+        app, tried = self._app(page, monkeypatch, {"https://a.example/1": Exception("HTTP Error 500")})
+        app.media_link.value = "https://main.example/v"
+        app._queue.add_text("https://a.example/1")
+        self._run(app)
+        failed = app._queue.items[-1]
+        started = []
+        monkeypatch.setattr(app, "_start_download", lambda include_main: started.append(include_main))
+
+        app._retry_queue_item(failed.id)
+
+        assert failed.status == WAITING
+        assert started == [False]
+
+    def test_a_cancel_leaves_the_rest_waiting(self, page, monkeypatch):
+        from core.exceptions import DownloadCancelled
+        from gui.download_queue import WAITING
+
+        holder = {}
+
+        def cancel():
+            holder["app"]._cancel_requested.set()
+            raise DownloadCancelled
+
+        app, tried = self._app(page, monkeypatch, {"https://a.example/1": cancel})
+        holder["app"] = app
+        app._queue.add_text("https://a.example/1\nhttps://b.example/2")
+
+        self._run(app)
+
+        assert tried == ["https://a.example/1"]
+        assert [i.status for i in app._queue.items] == [WAITING, WAITING]
+
+    def test_the_dialog_lists_each_link_with_its_actions(self, page, monkeypatch):
+        app, _ = self._app(page, monkeypatch, {"https://b.example/2": Exception("HTTP Error 404")})
+        app._queue.add_text("https://a.example/1\nhttps://b.example/2")
+        self._run(app)
+
+        app._open_queue_dialog(None)
+
+        rows = app._queue_list.controls
+        assert len(rows) == 2
+        from gui.app import GF, gt
+
+        tooltips = [[c.tooltip for c in row.controls if isinstance(c, ft.IconButton)] for row in rows]
+        assert tooltips == [[gt(GF.queue_remove)], [gt(GF.queue_retry), gt(GF.queue_remove)]]
+        page.show_dialog.assert_called_with(app._queue_dialog)
+
+    def test_closing_the_dialog_queues_what_was_left_in_the_box(self, page, monkeypatch):
+        app, _ = self._app(page, monkeypatch, {})
+        app._queue_textfield.value = "https://a.example/1\nnope"
+
+        app._close_queue_dialog(None)
+
+        assert app._queue.waiting_urls() == ["https://a.example/1"]
+        assert not app.download_button.disabled
+
+
 def test_the_desktop_window_scrolls_rather_than_overflow(page):
     """With presets, Advanced open no longer fits a 700 px tall screen (the UI tests' window)."""
     app = VideodlApp(page)

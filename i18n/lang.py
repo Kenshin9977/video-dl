@@ -114,6 +114,13 @@ class GuiField(enum.Enum):
     queue_dialog_ok = enum.auto()
     queue_dialog_clear = enum.auto()
     queue_invalid_urls = enum.auto()
+    queue_add = enum.auto()
+    queue_empty = enum.auto()
+    queue_waiting = enum.auto()
+    queue_done = enum.auto()
+    queue_retry = enum.auto()
+    queue_remove = enum.auto()
+    queue_clear_finished = enum.auto()
 
     # System notification at the end of a download
     notify_done = enum.auto()
@@ -538,9 +545,44 @@ def get_text(field: GuiField) -> str:
             Language.german: "Leeren",
         },
         GuiField.queue_invalid_urls: {
-            Language.english: "Some URLs were invalid and removed",
-            Language.french: "Certaines URLs invalides ont été retirées",
-            Language.german: "Einige ungültige URLs wurden entfernt",
+            Language.english: "Lines that are not links were skipped",
+            Language.french: "Les lignes qui ne sont pas des liens ont été ignorées",
+            Language.german: "Zeilen ohne gültigen Link wurden übersprungen",
+        },
+        GuiField.queue_add: {
+            Language.english: "Add to the queue",
+            Language.french: "Ajouter à la file",
+            Language.german: "Zur Warteschlange hinzufügen",
+        },
+        GuiField.queue_empty: {
+            Language.english: "Nothing queued. Paste one or more links above.",
+            Language.french: "File vide. Collez un ou plusieurs liens ci-dessus.",
+            Language.german: "Warteschlange leer. Fügen Sie oben einen oder mehrere Links ein.",
+        },
+        GuiField.queue_waiting: {
+            Language.english: "Waiting",
+            Language.french: "En attente",
+            Language.german: "Wartet",
+        },
+        GuiField.queue_done: {
+            Language.english: "Done",
+            Language.french: "Terminé",
+            Language.german: "Fertig",
+        },
+        GuiField.queue_retry: {
+            Language.english: "Retry",
+            Language.french: "Réessayer",
+            Language.german: "Erneut versuchen",
+        },
+        GuiField.queue_remove: {
+            Language.english: "Remove",
+            Language.french: "Retirer",
+            Language.german: "Entfernen",
+        },
+        GuiField.queue_clear_finished: {
+            Language.english: "Clear finished",
+            Language.french: "Retirer les terminés",
+            Language.german: "Erledigte entfernen",
         },
         GuiField.error_copy: {
             Language.english: "Copy",

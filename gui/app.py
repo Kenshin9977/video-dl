@@ -10,6 +10,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import urlparse
 
 import flet as ft
 from flet import (
@@ -90,6 +91,7 @@ from gui.config import (
     USER_OPTIONS,
     VideodlConfig,
 )
+from gui.download_queue import DONE, DOWNLOADING, ERROR, WAITING, DownloadQueue, QueueItem
 from gui.options import ACODECS, BROWSERS, FRAMERATE, QUALITY, VCODECS
 from gui.presets import PRESET_CUSTOM, PRESET_LABELS, PRESETS, matching_preset
 from i18n.lang import GuiField as GF
@@ -115,14 +117,6 @@ logger = logging.getLogger("videodl")
 PREVIEW_DELAY = 0.6
 
 
-def _urls_share_host(urls: list[str]) -> bool:
-    """Return True if all non-None URLs point to the same hostname."""
-    from urllib.parse import urlparse
-
-    hosts = {urlparse(u).hostname for u in urls if u}
-    return len(hosts) == 1
-
-
 def _aria2c_would_be_throttled(url: str | None) -> bool:
     """True for hosts that throttle aria2c's connections far below the native
     downloader. Measured on a YouTube short: ~100 KB/s via aria2c vs ~27 MB/s
@@ -132,8 +126,6 @@ def _aria2c_would_be_throttled(url: str | None) -> bool:
     """
     if not url:
         return False
-    from urllib.parse import urlparse
-
     host = (urlparse(url).hostname or "").lower()
     return host.endswith(("youtube.com", "youtu.be", "googlevideo.com"))
 
@@ -751,7 +743,14 @@ class VideodlApp:
         self._cancel_requested = threading.Event()
         self._preparing = False
         self._download_counter = ""
-        self._url_queue: list[str] = []
+        # The queue: links waiting their turn, each with its status, progress, and a
+        # remove or retry button. The "+" button opens it; it stays usable while a
+        # batch runs, to watch it or add to it.
+        self._queue = DownloadQueue()
+        # The item downloading now, and its progress bar in the queue list.
+        self._current_item: QueueItem | None = None
+        self._include_main = True
+        self._current_item_bar: ProgressBar | None = None
         self.queue_button = Button(
             content=Icon(Icons.ADD),
             tooltip=gt(GF.queue_button_tooltip),
@@ -760,10 +759,45 @@ class VideodlApp:
         self._queue_textfield = TextField(
             key="queue_urls",
             multiline=True,
-            min_lines=5,
-            max_lines=10,
+            min_lines=1,
+            max_lines=4,
+            dense=True,
             hint_text=gt(GF.queue_dialog_hint),
             expand=True,
+        )
+        self._queue_add_button = ft.IconButton(
+            icon=Icons.ADD_CIRCLE_OUTLINE,
+            tooltip=gt(GF.queue_add),
+            on_click=self._add_to_queue_clicked,
+        )
+        self._queue_skipped_text = Text(gt(GF.queue_invalid_urls), size=12, color=Colors.ORANGE, visible=False)
+        self._queue_empty_text = Text(gt(GF.queue_empty), size=12, color=Colors.ON_SURFACE_VARIANT)
+        self._queue_list = Column(spacing=2, scroll=ft.ScrollMode.AUTO, expand=True)
+        self._queue_title = Text(gt(GF.queue_dialog_title))
+        self._queue_clear_finished_button = ft.TextButton(
+            gt(GF.queue_clear_finished), on_click=self._clear_finished_clicked
+        )
+        self._queue_clear_button = ft.TextButton(gt(GF.queue_dialog_clear), on_click=self._clear_queue_clicked)
+        self._queue_close_button = ft.TextButton(gt(GF.error_close), on_click=self._close_queue_dialog)
+        self._queue_dialog = ft.AlertDialog(
+            title=self._queue_title,
+            content=ft.Container(
+                content=Column(
+                    controls=[
+                        Row(
+                            controls=[self._queue_textfield, self._queue_add_button],
+                            vertical_alignment=ft.CrossAxisAlignment.START,
+                        ),
+                        self._queue_skipped_text,
+                        self._queue_empty_text,
+                        self._queue_list,
+                    ],
+                    spacing=6,
+                ),
+                width=480,
+                height=340,
+            ),
+            actions=[self._queue_clear_finished_button, self._queue_clear_button, self._queue_close_button],
         )
         self.tomlconfig = VideodlConfig(default_dark=_system_is_dark(self.page))
         self.preset.value = self._current_preset()
@@ -838,7 +872,7 @@ class VideodlApp:
         # faster, so leave those to yt-dlp. The opts are shared across the whole batch,
         # so one throttled URL opts the batch out.
         has_cookies = "cookiesfrombrowser" in self.ydl_opts or "cookiesfile" in self.ydl_opts
-        urls = [self.media_link.value, *self._url_queue]
+        urls = [self.media_link.value, *self._queue.waiting_urls()]
         if (
             sys_vars.ARIA2C_PATH
             and not has_cookies
@@ -952,6 +986,11 @@ class VideodlApp:
             self.download_progress_percent,
             force_update=force,
         )
+        # The same progress on the item's row in the queue list.
+        item, bar = self._current_item, self._current_item_bar
+        if item is not None and bar is not None:
+            item.progress = self.download_progress_bar.value or 0.0
+            bar.value = item.progress
 
     def _update_process_bar(self, d: dict):
         (
@@ -1093,6 +1132,14 @@ class VideodlApp:
         self.open_file_button.tooltip = gt(GF.open_file)
         self.queue_button.tooltip = gt(GF.queue_button_tooltip)
         self._queue_textfield.hint_text = gt(GF.queue_dialog_hint)
+        self._queue_add_button.tooltip = gt(GF.queue_add)
+        self._queue_skipped_text.value = gt(GF.queue_invalid_urls)
+        self._queue_empty_text.value = gt(GF.queue_empty)
+        self._queue_title.value = gt(GF.queue_dialog_title)
+        self._queue_clear_finished_button.content = gt(GF.queue_clear_finished)
+        self._queue_clear_button.content = gt(GF.queue_dialog_clear)
+        self._queue_close_button.content = gt(GF.error_close)
+        self._render_queue()
         self.advanced_section.title = gt(GF.advanced)
         self.download_button.content = gt(GF.download)
         self.cancel_button.content = gt(GF.cancel_button)
@@ -1212,7 +1259,7 @@ class VideodlApp:
         if not url:
             self.media_link.border_color = None
             self.video_preview.visible = False
-            if self._url_queue:
+            if self._queue.waiting_urls():
                 self._enable_download_button()
             else:
                 self._disable_download_button(GF.invalid_url)
@@ -1680,7 +1727,6 @@ class VideodlApp:
                 self.original_audio_dropdown,
                 self.start_checkbox,
                 self.end_checkbox,
-                self.queue_button,
             ]
             + self.start_controls
             + self.end_controls
@@ -1746,7 +1792,7 @@ class VideodlApp:
             ctrl.border_color = color
         if not valid:
             self._disable_download_button(GF.incorrect_timestamp)
-        elif not validate_url(self.media_link.value or "") and not self._url_queue:
+        elif not validate_url(self.media_link.value or "") and not self._queue.waiting_urls():
             self._disable_download_button(GF.invalid_url)
         else:
             self._enable_download_button()
@@ -1868,54 +1914,153 @@ class VideodlApp:
         self.page.show_dialog(dialog)
 
     def _update_queue_badge(self):
-        count = len(self._url_queue)
+        count = self._queue.unfinished_count()
         if count > 0:
             self.queue_button.badge = ft.Badge(label=str(count))
         else:
             self.queue_button.badge = None
 
     def _open_queue_dialog(self, e):
-        self._queue_textfield.value = "\n".join(self._url_queue)
-        dialog = ft.AlertDialog(
-            title=Text(gt(GF.queue_dialog_title)),
-            content=ft.Container(
-                content=self._queue_textfield,
-                width=500,
-                height=300,
-            ),
-            actions=[
-                ft.TextButton(gt(GF.queue_dialog_clear), on_click=self._clear_queue_dialog),
-                ft.TextButton(gt(GF.queue_dialog_ok), on_click=self._confirm_queue_dialog),
-            ],
-        )
-        self.page.show_dialog(dialog)
+        self._queue_skipped_text.visible = False
+        self._render_queue()
+        self.page.show_dialog(self._queue_dialog)
 
-    def _clear_queue_dialog(self, e):
-        self._queue_textfield.value = ""
+    def _render_queue(self):
+        """Redraw the queue list. Progress alone does not go through here (see _update_download_bar)."""
+        rows: list[ft.Control] = []
+        self._current_item_bar = None
+        for item in self._queue.items:
+            rows.append(self._queue_row(item))
+        self._queue_list.controls = rows
+        self._queue_empty_text.visible = not rows
+        self._queue_clear_finished_button.visible = self._queue.has_finished()
+        self._update_queue_badge()
+
+    def _queue_row(self, item: QueueItem) -> ft.Control:
+        icons = {
+            WAITING: (Icons.SCHEDULE, Colors.ON_SURFACE_VARIANT),
+            DOWNLOADING: (Icons.DOWNLOADING, Colors.PRIMARY),
+            DONE: (Icons.CHECK_CIRCLE, Colors.GREEN),
+            ERROR: (Icons.ERROR_OUTLINE, Colors.RED),
+        }
+        icon, color = icons[item.status]
+        detail: ft.Control
+        if item.status == DOWNLOADING:
+            detail = ProgressBar(value=item.progress or None, height=4)
+            self._current_item_bar = detail
+        elif item.status == ERROR:
+            detail = Text(
+                item.message,
+                size=11,
+                color=Colors.RED,
+                max_lines=2,
+                overflow=ft.TextOverflow.ELLIPSIS,
+                tooltip=item.message,
+            )
+        else:
+            detail = Text(gt(GF.queue_waiting if item.status == WAITING else GF.queue_done), size=11)
+        actions: list[ft.Control] = []
+        if item.status == ERROR:
+            actions.append(
+                ft.IconButton(
+                    icon=Icons.REFRESH,
+                    icon_size=18,
+                    tooltip=gt(GF.queue_retry),
+                    on_click=lambda _e, item_id=item.id: self._retry_queue_item(item_id),
+                )
+            )
+        if item.status != DOWNLOADING:
+            actions.append(
+                ft.IconButton(
+                    icon=Icons.CLOSE,
+                    icon_size=18,
+                    tooltip=gt(GF.queue_remove),
+                    on_click=lambda _e, item_id=item.id: self._remove_queue_item(item_id),
+                )
+            )
+        # Once done, the title says more than the link.
+        label = item.message if item.status == DONE and item.message else item.url
+        return Row(
+            controls=[
+                Icon(icon, color=color, size=18),
+                Column(
+                    controls=[
+                        Text(label, size=12, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, tooltip=item.url),
+                        detail,
+                    ],
+                    spacing=2,
+                    tight=True,
+                    expand=True,
+                ),
+                *actions,
+            ],
+            spacing=6,
+        )
+
+    def _add_to_queue_clicked(self, e):
+        self._add_queue_text()
         self.page.update()
 
-    def _confirm_queue_dialog(self, e):
-        raw = self._queue_textfield.value or ""
-        lines = [line.strip() for line in raw.splitlines() if line.strip()]
-        valid = [url for url in lines if validate_url(url)]
-        self._url_queue = valid
-        self._update_queue_badge()
+    def _add_queue_text(self):
+        """Queue the links typed or pasted in the dialog, one per line."""
+        added, skipped = self._queue.add_text(self._queue_textfield.value or "")
+        self._queue_skipped_text.visible = skipped > 0
+        if added or skipped:
+            self._queue_textfield.value = ""
+        self._render_queue()
+        self._url_validate(self.media_link.value)
+
+    def _remove_queue_item(self, item_id: int):
+        self._queue.remove(item_id)
+        self._render_queue()
+        self._url_validate(self.media_link.value)
+
+    def _retry_queue_item(self, item_id: int):
+        if not self._queue.retry(item_id):
+            return
+        self._render_queue()
+        # Mid-batch, the running loop takes it. Otherwise retrying is downloading it.
+        if self.cancel_button.visible:
+            self.page.update()
+        else:
+            self._start_download(include_main=False)
+
+    def _clear_finished_clicked(self, e):
+        self._queue.clear_finished()
+        self._render_queue()
+        self.page.update()
+
+    def _clear_queue_clicked(self, e):
+        self._queue_textfield.value = ""
+        self._queue_skipped_text.visible = False
+        self._queue.clear()
+        self._render_queue()
+        self._url_validate(self.media_link.value)
+
+    def _close_queue_dialog(self, e):
+        # Links left in the box were meant to be queued, as with the old OK button.
+        if (self._queue_textfield.value or "").strip():
+            self._add_queue_text()
         self.page.pop_dialog()
         self._url_validate(self.media_link.value)
-        self.page.update()
 
     def _download_clicked(self, event):
+        self._start_download(include_main=True)
+
+    def _start_download(self, include_main: bool):
+        """Download the link in the field (unless include_main is False) and the waiting queue."""
+        has_main_url = include_main and validate_url(self.media_link.value or "")
         # A link downloaded is never offered from the clipboard again.
-        if validate_url(self.media_link.value or ""):
+        if has_main_url:
             self.tomlconfig.update(CK_LAST_OFFERED_LINK, self.media_link.value)
         self.open_folder_button.visible = False
         self.open_file_button.visible = False
         self._last_files = []
-        has_main_url = validate_url(self.media_link.value)
-        if not has_main_url and not self._url_queue:
+        if not has_main_url and not self._queue.waiting_urls():
             self._show_status(gt(GF.unsupported_url), "yellow")
             self.page.update()
             return
+        self._include_main = has_main_url
         self._set_controls_enabled(False)
         self.download_button.disabled = True
         self.cancel_button.disabled = False
@@ -1931,16 +2076,29 @@ class VideodlApp:
         self.page.update()
         self.page.run_task(self._run_download_async)
 
+    def _next_item(self, standalone: QueueItem | None) -> QueueItem | None:
+        if standalone is not None and standalone.status == WAITING:
+            return standalone
+        return self._queue.next_waiting()
+
     async def _run_download_async(self):
         from core.config_types import DownloadConfig
 
         self._loop = asyncio.get_running_loop()
         ui_task = asyncio.create_task(self._ui_refresh_loop())
-        main_url = self.media_link.value if validate_url(self.media_link.value) else None
-        urls = ([main_url] if main_url else []) + list(self._url_queue)
-        total = len(urls)
+        main_url = self.media_link.value if self._include_main and validate_url(self.media_link.value) else None
+        # Finished items of an earlier batch make way for this one. History keeps them.
+        self._queue.clear_finished()
+        # The link in the field joins the queue, first, when there is a queue to join:
+        # it then shows in the list like the rest. Alone, it stays out of the list.
+        standalone: QueueItem | None = None
+        if main_url and self._queue.waiting_urls():
+            if not self._queue.is_pending(main_url):
+                self._queue.add(main_url, front=True)
+        elif main_url:
+            standalone = QueueItem(main_url)
+        self._render_queue()
         error_occurred = False
-        completed_urls = []
         cancel_token = _AppCancelToken(self._cancel_requested)
         progress_cb = _AppProgressCallback(self)
         status_cb = _AppStatusCallback(self)
@@ -1960,16 +2118,31 @@ class VideodlApp:
             self._reset_after_download()
             return
         target_vcodec = self._get_effective_vcodec()
-        same_host = total > 1 and _urls_share_host(urls)
-        for i, url in enumerate(urls):
-            if cancel_token.is_cancelled():
+        done_count = 0
+        previous_host = None
+        # Items are taken one at a time, not listed up front: links added, removed or
+        # retried while the batch runs are taken into account.
+        while not cancel_token.is_cancelled():
+            item = self._next_item(standalone)
+            if item is None:
                 break
-            # Delay between requests to the same host to avoid rate limiting
-            if same_host and i > 0:
+            host = urlparse(item.url).hostname
+            # Back to back requests to one host draw rate limiting: breathe in between.
+            if done_count and host == previous_host:
                 await asyncio.sleep(2)
+                # The queue may have changed meanwhile: take whatever is next now.
+                item = self._next_item(standalone)
+                if item is None or cancel_token.is_cancelled():
+                    break
+                host = urlparse(item.url).hostname
+            previous_host = host
+            total = done_count + 1 + len(self._queue.waiting_urls()) - (item is not standalone)
+            self._queue.start(item)
+            self._current_item = item
+            self._render_queue()
             self.download_progress_bar.value = 0
             self.process_progress_bar.value = 0
-            self._download_counter = f"({i + 1}/{total})" if total > 1 else ""
+            self._download_counter = f"({done_count + 1}/{total})" if total > 1 else ""
             self.download_progress_text.value = gt(GF.download)
             self.process_progress_text.value = gt(GF.process)
             self.download_last_update = datetime.now()
@@ -1978,39 +2151,42 @@ class VideodlApp:
             self.process_progress_percent = 0
             self._preparing = total == 1
             if total > 1:
-                label = url or self.media_link.value
-                self._show_status(f"{i + 1}/{total}: {label}", Colors.ON_SURFACE_VARIANT)
-                self._ui_dirty.set()
+                self._show_status(f"{done_count + 1}/{total}: {item.url}", Colors.ON_SURFACE_VARIANT)
+            self._ui_dirty.set()
             config = DownloadConfig(
-                url=url or self.media_link.value,
+                url=item.url,
                 audio_only=bool(self.audio_only.value),
                 target_vcodec=target_vcodec,
                 ff_path=sys_vars.FF_PATH,
                 ydl_opts=ydl_opts,
             )
             try:
-                downloaded += await asyncio.to_thread(download, ydl, config, cancel_token, progress_cb)
-                completed_urls.append(url)
-                if url in self._url_queue:
-                    self._url_queue.remove(url)
-                    self._update_queue_badge()
-                    self._ui_dirty.set()
+                files = await asyncio.to_thread(download, ydl, config, cancel_token, progress_cb)
+                downloaded += files
+                self._queue.finish(item, files[0].title if len(files) == 1 else "")
             except Exception as e:
                 report = build_error_report(e)
                 logger.error(report.short_message)
                 self._show_error(report)
                 last_report = report
                 error_occurred = True
+                if cancel_token.is_cancelled():
+                    self._queue.put_back(item)
+                else:
+                    self._queue.fail(item, report.short_message)
                 if report.should_break:
                     break
+            finally:
+                self._current_item = None
+                done_count += 1
+                self._render_queue()
+                self._ui_dirty.set()
         if not error_occurred:
             logger.info("All downloads completed")
             self._show_status(gt(GF.dl_finish), "green")
             self._show_file_actions(downloaded)
         self._notify_end(downloaded, last_report)
-        # Only remove completed URLs from the queue (keep pending ones on cancel)
-        self._url_queue = [u for u in self._url_queue if u not in completed_urls]
-        self._update_queue_badge()
+        self._render_queue()
         ydl.close()
         self._download_done.set()
         self._ui_dirty.set()  # Wake refresh loop for clean exit

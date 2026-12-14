@@ -43,9 +43,11 @@ def quickjs_progress_page(page: ft.Page) -> None:
     folder_path = get_quickjs_install_folder()
     page.title = "QuickJS installation progress"
     progress_bar = ft.ProgressBar(width=300)
+    # ProgressBar has no label in Flet 1.x, so the percentage gets a Text of its own.
+    progress_text = ft.Text()
     download_text = ft.Text(f"Downloading QuickJS to: {folder_path}", size=16)
 
-    page.add(download_text, progress_bar)
+    page.add(download_text, progress_bar, progress_text)
     page.update()
 
     def reporthook(block_num, block_size, total_size):
@@ -53,7 +55,7 @@ def quickjs_progress_page(page: ft.Page) -> None:
         if total_size > 0:
             percent = downloaded / total_size
             progress_bar.value = percent
-            progress_bar.label = f"{percent * 100:.2f}%"  # type: ignore[attr-defined]
+            progress_text.value = f"{percent * 100:.2f}%"
             page.update()
 
     def install_quickjs():
@@ -82,7 +84,7 @@ def quickjs_progress_page(page: ft.Page) -> None:
                         os.chmod(qjs_path, st.st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
 
             progress_bar.value = 1.0
-            progress_bar.label = "Download complete"  # type: ignore[attr-defined]
+            progress_text.value = "Download complete"
             page.update()
 
         except Exception as e:

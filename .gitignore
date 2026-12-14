@@ -53,3 +53,5 @@ repository/
 android_libs/
 assets/bin/
 video_dl.egg-info/
+*.egg-info/
+extensions/*/build/

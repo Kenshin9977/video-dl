@@ -31,7 +31,7 @@ dependencies = [
     # Pinned exactly: yt-dlp is frozen into the binary at build time anyway, so a
     # floating spec buys users no fixes, it only makes two builds of the same tag
     # differ. Bump it deliberately, and often: a stale yt-dlp is a broken YouTube.
-    "yt-dlp[default]==2026.8.19",
+    "yt-dlp[default]==2026.12.12",
 ]
 
 [project.optional-dependencies]
@@ -58,6 +58,16 @@ uitest = [
     "pytest-asyncio",
     "scikit-image",
 ]
+
+# Android only, read by `flet build apk`. The share sheet entry ("Share" a link from
+# the YouTube app or a browser to video-dl) is a Flet user extension kept in this
+# repository: flet build installs it for the APK and links its Flutter plugin in.
+# Desktop builds and `uv sync` never see it.
+[tool.flet.android]
+dependencies = ["videodl-share-target"]
+
+[tool.flet.android.dev_packages]
+videodl-share-target = "extensions/videodl-share-target"
 
 [build-system]
 requires = ["setuptools>=68.0"]

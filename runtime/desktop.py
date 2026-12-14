@@ -76,3 +76,19 @@ class DesktopPaths:
             os.startfile(path)  # type: ignore[attr-defined]
         else:
             subprocess.Popen(["xdg-open", path])
+
+    def open_file(self, path: str) -> None:
+        # The same calls open a folder or a file: the system picks the application.
+        self.open_folder(path)
+
+    def reveal_file(self, path: str) -> None:
+        if PLATFORM == "Darwin":
+            subprocess.Popen(["open", "-R", path])
+        elif PLATFORM == "Windows":
+            # One string, not a list: explorer parses its own command line, and wants
+            # the path quoted after the comma, which list quoting does not produce.
+            subprocess.Popen(f'explorer /select,"{os.path.normpath(path)}"')
+        else:
+            # No standard way to select a file across Linux file managers: open the
+            # folder that holds it.
+            subprocess.Popen(["xdg-open", os.path.dirname(path) or "."])

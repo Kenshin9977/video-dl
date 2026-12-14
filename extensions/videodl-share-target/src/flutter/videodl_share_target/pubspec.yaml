@@ -1,0 +1,22 @@
+name: videodl_share_target
+description: Receives text shared to video-dl from the Android share sheet.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: '>=3.2.3 <4.0.0'
+  flutter: ">=3.3.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # The app's generated pubspec overrides flet with the exact version flet build
+  # ships, so any version is right here and nothing has to follow a flet bump.
+  flet: any
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.videodl.share_target
+        pluginClass: ShareTargetPlugin

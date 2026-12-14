@@ -63,7 +63,7 @@ def post_process_dl(
     cancel: CancelToken,
     progress_cb: ProgressCallback,
     ff_path: dict[str, str] | None = None,
-) -> None:
+) -> str:
     """
     Remux to ensure compatibility with NLEs or reencode to the target video
     codec the downloaded file through ffmpeg.
@@ -74,9 +74,13 @@ def post_process_dl(
         cancel: Cancellation token
         progress_cb: Progress callback
         ff_path: FFmpeg/FFprobe paths (lazy-loaded from sys_vars if None)
+
+    Returns:
+        The path of the file as it ends up: a remux or re-encode can change its
+        extension (.mp4, or .mov for ProRes).
     """
     if target_vcodec == "Best":
-        return
+        return full_name
 
     if ff_path is None:
         from sys_vars import FF_PATH
@@ -116,7 +120,7 @@ def post_process_dl(
         acodec_nle_friendly = acodec.lower() in NLE_COMPATIBLE_ACODECS
         vcodec_is_target = _TARGET_TO_VCODEC_NAME.get(target_vcodec) == vcodec
 
-    _ffmpeg_video(
+    return _ffmpeg_video(
         full_name,
         acodec_nle_friendly,
         vcodec_is_target,
@@ -174,7 +178,7 @@ def _ffmpeg_video(
     progress_cb: ProgressCallback,
     duration: int,
     ff_path: dict[str, str] | None = None,
-) -> None:
+) -> str:
     """
     Generate the ffmpeg command arguments and run it.
 
@@ -191,6 +195,9 @@ def _ffmpeg_video(
 
     Raises:
         FileNotFoundError: If the output file doesn't exist because ffmpeg failed
+
+    Returns:
+        The path of the processed file, or of the original one after a cancel
     """
     if ff_path is None:
         from sys_vars import FF_PATH
@@ -240,11 +247,13 @@ def _ffmpeg_video(
     if cancel.is_cancelled():
         if os.path.isfile(tmp_path):
             os.remove(tmp_path)
-        return
+        return path
     if not os.path.isfile(tmp_path):
         raise FileNotFoundError(ffmpeg_command)
     os.remove(path)
-    os.rename(src=tmp_path, dst=os.path.splitext(path)[0] + new_ext)
+    final_path = os.path.splitext(path)[0] + new_ext
+    os.rename(src=tmp_path, dst=final_path)
+    return final_path
 
 
 def _progress_ffmpeg(

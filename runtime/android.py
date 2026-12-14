@@ -62,6 +62,14 @@ class AndroidPaths:
         # No-op on Android - can't open file manager from Flet easily
         logger.debug(f"open_folder not supported on Android: {path}")
 
+    def open_file(self, path: str) -> None:
+        # Handing a file to another app takes a content:// URI from a FileProvider,
+        # which Flet does not expose. The window does not offer it on Android.
+        logger.debug(f"open_file not supported on Android: {path}")
+
+    def reveal_file(self, path: str) -> None:
+        logger.debug(f"reveal_file not supported on Android: {path}")
+
     def get_ff_path(self) -> dict[str, str]:
         """Return ffmpeg/ffprobe paths from the APK's native library directory.
 

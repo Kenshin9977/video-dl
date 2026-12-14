@@ -1066,26 +1066,12 @@ class VideodlApp:
         else:
             self.indices_selected.text_style = TextStyle(color=DISABLED_COLOR)
 
-    def _paste_url(self, e):
-        import asyncio
-
-        try:
-            loop = asyncio.get_running_loop()
-
-            async def _do_paste():
-                url = await ft.Clipboard().get()
-                if url:
-                    self.media_link.value = url.strip()
-                    self._url_validate(self.media_link.value)
-                    self.page.update()
-
-            loop.create_task(_do_paste())
-        except RuntimeError:
-            url = self.page.get_clipboard()  # type: ignore[attr-defined]
-            if url:
-                self.media_link.value = url.strip()
-                self._url_validate(self.media_link.value)
-                self.page.update()
+    async def _paste_url(self, e):
+        url = await Clipboard().get()
+        if url:
+            self.media_link.value = url.strip()
+            self._url_validate(self.media_link.value)
+            self.page.update()
 
     def _clear_url(self, e):
         self.media_link.value = ""

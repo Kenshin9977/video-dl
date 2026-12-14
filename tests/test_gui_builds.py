@@ -149,6 +149,18 @@ class TestLoginHelpOnlyInContext:
 
         assert not app.login_help_button.visible
 
+    def test_changing_login_from_refreshes_the_hint(self, page, monkeypatch):
+        from types import SimpleNamespace
+
+        app, _ = self._built(page)
+        refreshed = []
+        monkeypatch.setattr(app, "_update_login_help_hint", lambda: refreshed.append(True))
+        app.cookies.value = "Chrome"
+
+        app._option_change(SimpleNamespace(control=app.cookies))
+
+        assert refreshed == [True]
+
     def test_picking_a_cookies_file_selects_chrome_which_is_what_reads_it(self, page, tmp_path):
         from gui.config import CK_COOKIES, CK_COOKIES_FILE, USER_OPTIONS
 

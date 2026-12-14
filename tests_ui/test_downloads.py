@@ -22,6 +22,14 @@ async def test_a_download_lands_on_disk(tester, server, download_dir):
     # What it made is one click away.
     assert (await tester.find_by_tooltip("Open file")).count == 1
     assert (await tester.find_by_tooltip("Show in folder")).count == 1
+    # And it is in the history, with the same actions and Download again.
+    await tester.tap(await tester.find_by_tooltip("History"))
+    await wait_for(tester, exact("Clear history"))
+    assert (await tester.find_by_tooltip("Download again")).count >= 1
+    await tester.tap(await tester.find_by_text("Clear history"))
+    await wait_for(tester, exact("Nothing downloaded yet."))
+    await tester.tap(await tester.find_by_text("Close"))
+    await wait_gone(tester, exact("Nothing downloaded yet."))
 
 
 async def test_cancel_stops_a_download(tester, server):

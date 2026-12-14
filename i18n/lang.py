@@ -63,6 +63,13 @@ class GuiField(enum.Enum):
     clipboard_link = enum.auto()
     clipboard_link_tooltip = enum.auto()
 
+    # History
+    history = enum.auto()
+    history_empty = enum.auto()
+    history_clear = enum.auto()
+    history_again = enum.auto()
+    history_missing = enum.auto()
+
     # Main window properties
     width = enum.auto()
 
@@ -643,6 +650,31 @@ def get_text(field: GuiField) -> str:
             Language.english: "When the link field is empty, fill it with a link you just copied",
             Language.french: "Quand le champ Lien est vide, y mettre le lien que vous venez de copier",
             Language.german: "Ist das Linkfeld leer, wird ein gerade kopierter Link eingefügt",
+        },
+        GuiField.history: {
+            Language.english: "History",
+            Language.french: "Historique",
+            Language.german: "Verlauf",
+        },
+        GuiField.history_empty: {
+            Language.english: "Nothing downloaded yet.",
+            Language.french: "Rien de téléchargé pour l'instant.",
+            Language.german: "Noch nichts heruntergeladen.",
+        },
+        GuiField.history_clear: {
+            Language.english: "Clear history",
+            Language.french: "Effacer l'historique",
+            Language.german: "Verlauf löschen",
+        },
+        GuiField.history_again: {
+            Language.english: "Download again",
+            Language.french: "Télécharger à nouveau",
+            Language.german: "Erneut herunterladen",
+        },
+        GuiField.history_missing: {
+            Language.english: "The file is no longer there",
+            Language.french: "Le fichier n'est plus là",
+            Language.german: "Die Datei ist nicht mehr da",
         },
         GuiField.width: {
             Language.english: 530,

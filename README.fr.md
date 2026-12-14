@@ -44,6 +44,7 @@ Toutes les [versions](https://github.com/Kenshin9977/video-dl/releases) sont ici
 - **Les sous-titres**, et un proxy si vous en avez besoin.
 - **Vous prévient quand c'est fini.** Une notification système quand un téléchargement se termine ou échoue pendant que la fenêtre est en arrière-plan (Windows, macOS, et Linux avec `notify-send`), et des boutons pour ouvrir le fichier ou l'afficher dans son dossier.
 - **Plusieurs liens d'affilée** : le bouton `+` ouvre la file. Collez un lien ou plusieurs, et chacun affiche où il en est (en attente, en cours avec sa progression, terminé, ou en échec avec la raison), avec un bouton pour le retirer ou le réessayer. Les liens ajoutés pendant un lot le rejoignent.
+- **Historique** : le bouton horloge en haut liste les 100 derniers téléchargements, avec leur date et leurs options. Ouvrez un fichier, affichez-le dans son dossier, ou téléchargez-le à nouveau avec les mêmes options. Gardé sur cet appareil seulement, sans cookies, proxy ni mots de passe.
 - Les téléchargements passent par **aria2c** sur plusieurs connexions, et les deux barres, celle du téléchargement et celle du traitement, avancent vraiment.
 - Français, anglais et allemand. Clair et sombre.
 

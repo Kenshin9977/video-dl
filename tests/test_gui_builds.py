@@ -681,3 +681,126 @@ def test_the_desktop_window_scrolls_rather_than_overflow(page):
     app.build_gui()
 
     assert page.scroll == ft.ScrollMode.AUTO
+
+
+class TestHistory:
+    """Each download lands in the history, which can open it, show it, or do it again."""
+
+    def _app(self, page, monkeypatch):
+        import gui.app
+        from core.config_types import DownloadedFile
+
+        app = VideodlApp(page)
+        app.build_gui()
+        monkeypatch.setattr(app, "_schedule_preview", lambda url: None)
+        monkeypatch.setattr(gui.app, "notify", lambda *a: None)
+        monkeypatch.setattr(gui.app, "create_ydl", lambda *a: MagicMock())
+        files = {}
+
+        def fake_download(ydl, config, cancel, progress_cb):
+            if "fail" in config.url:
+                raise Exception("HTTP Error 404")
+            return [files.get(config.url) or DownloadedFile("/nowhere/v.mp4", "A video", config.url)]
+
+        monkeypatch.setattr(gui.app, "download", fake_download)
+        return app, files
+
+    def _run(self, app, url):
+        import asyncio
+
+        app.media_link.value = url
+        app._include_main = True
+        app._cancel_requested.clear()
+        asyncio.run(app._run_download_async())
+
+    def test_a_download_is_recorded_with_its_options_a_failure_is_not(self, page, monkeypatch):
+        from gui.config import CK_AUDIO_ONLY, CK_VQUALITY
+
+        app, _ = self._app(page, monkeypatch)
+        app.quality.value = "720p"
+
+        self._run(app, "https://example.com/fail")
+        self._run(app, "https://example.com/v")
+
+        assert [e.url for e in app._history.entries] == ["https://example.com/v"]
+        assert app._history.entries[0].options[CK_VQUALITY] == "720p"
+        assert app._history.entries[0].options[CK_AUDIO_ONLY] is False
+
+    def test_the_button_sits_in_the_top_row(self, page, monkeypatch):
+        app, _ = self._app(page, monkeypatch)
+
+        top_row = page.add.call_args.args[0]
+        assert app.history_button in list(_all_controls(top_row))
+
+    def test_rows_open_show_and_download_again(self, page, monkeypatch, tmp_path):
+        from core.config_types import DownloadedFile
+        from gui.app import GF, gt
+
+        app, files = self._app(page, monkeypatch)
+        real = tmp_path / "here.mp4"
+        real.write_bytes(b"x")
+        files["https://example.com/here"] = DownloadedFile(str(real), "Here", "https://example.com/here")
+        self._run(app, "https://example.com/gone")
+        self._run(app, "https://example.com/here")
+
+        app._open_history_dialog(None)
+
+        page.show_dialog.assert_called_with(app._history_dialog)
+        here, gone = app._history_list.controls
+        buttons = [c for c in here.controls if isinstance(c, ft.IconButton)]
+        assert [b.tooltip for b in buttons] == [gt(GF.open_file), gt(GF.open_folder), gt(GF.history_again)]
+        assert not buttons[0].disabled
+        gone_open = next(c for c in gone.controls if isinstance(c, ft.IconButton))
+        assert gone_open.disabled
+        assert gone_open.tooltip == gt(GF.history_missing)
+
+    def test_show_in_folder_falls_back_to_the_folder(self, page, monkeypatch, tmp_path):
+        from gui.history import HistoryEntry
+
+        app, _ = self._app(page, monkeypatch)
+        paths = MagicMock()
+        monkeypatch.setattr("gui.app.runtime.get_paths", lambda: paths)
+
+        app._show_history_entry(HistoryEntry("t", "d", str(tmp_path / "deleted.mp4"), "u"))
+
+        paths.open_folder.assert_called_once_with(str(tmp_path))
+        paths.reveal_file.assert_not_called()
+
+    def test_download_again_restores_link_and_options_then_starts(self, page, monkeypatch):
+        from gui.config import CK_ACODEC, CK_AUDIO_ONLY, CK_ORIGINAL, CK_VQUALITY
+        from gui.history import HistoryEntry
+        from gui.presets import PRESET_MUSIC
+
+        app, _ = self._app(page, monkeypatch)
+        started = []
+        monkeypatch.setattr(app, "_start_download", lambda include_main: started.append(include_main))
+        entry = HistoryEntry(
+            "Song",
+            "2026-01-01T10:00:00",
+            "/dl/song.opus",
+            "https://example.com/song",
+            {CK_AUDIO_ONLY: True, CK_ACODEC: "Auto", CK_VQUALITY: "not a quality", CK_ORIGINAL: True},
+        )
+
+        app._download_again(entry)
+
+        assert app.media_link.value == "https://example.com/song"
+        assert app.audio_only.value is True
+        assert app.original_checkbox.value is False
+        assert app.quality.value != "not a quality"
+        assert app.preset.value == PRESET_MUSIC
+        from gui.config import USER_OPTIONS
+
+        assert app.tomlconfig.config[USER_OPTIONS][CK_AUDIO_ONLY] is True
+        assert started == [True]
+        page.pop_dialog.assert_called()
+
+    def test_clear(self, page, monkeypatch):
+        app, _ = self._app(page, monkeypatch)
+        self._run(app, "https://example.com/v")
+
+        app._clear_history_clicked(None)
+
+        assert app._history.entries == []
+        assert app._history_empty_text.visible
+        assert not app._history_clear_button.visible

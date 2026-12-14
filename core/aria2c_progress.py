@@ -30,6 +30,10 @@ import subprocess
 import time
 import uuid
 
+from yt_dlp.utils import DownloadCancelled
+
+from core.callbacks import attempt_aborted
+
 logger = logging.getLogger("videodl")
 
 _installed = False
@@ -61,10 +65,11 @@ def install() -> bool:
         return False
 
     original_call_downloader = aria2c_class._call_downloader
-    original_call_process = aria2c_class._call_process
     original_make_cmd = aria2c_class._make_cmd
 
     def _call_downloader(self, tmpfilename, info_dict):
+        # The file aria2c writes: watched for progress when there is no RPC server.
+        info_dict["__videodl_tmpfilename"] = tmpfilename
         allocate_rpc(self, info_dict, find_available_port)
         return original_call_downloader(self, tmpfilename, info_dict)
 
@@ -80,8 +85,9 @@ def install() -> bool:
         return [cmd[0], *flags, *cmd[1:]]
 
     def _call_process(self, cmd, info_dict):
-        if "__rpc" not in info_dict:
-            return original_call_process(self, cmd, info_dict)
+        # Even without an RPC server: yt-dlp's own _call_process waits on aria2c
+        # with no way to stop it, and that wait is what let a cancel or the stall
+        # watchdog miss a running download.
         return _download_with_progress(self, cmd, info_dict, Popen, traverse_obj)
 
     aria2c_class._call_downloader = _call_downloader
@@ -158,9 +164,16 @@ def rpc_call(downloader, port: int, secret: str, method: str, params=()) -> obje
 
 
 def _download_with_progress(downloader, cmd, info_dict, popen_class, traverse_obj):
-    """Run aria2c, polling its RPC server, reporting into yt-dlp's progress hooks."""
-    rpc = info_dict["__rpc"]
-    call = functools.partial(rpc_call, downloader, rpc["port"], rpc["secret"])
+    """Run aria2c, reporting into yt-dlp's progress hooks, and stop it when its attempt is.
+
+    With an RPC server, progress comes from polling it. Without one (none allocated,
+    never came up, lost mid-way), from the file aria2c writes: see _wait_watching_file.
+    Either way every poll checks the attempt's stop signal, so a cancel or the stall
+    watchdog in core/download.py reaches aria2c on every OS. Verified by the model in
+    verification/download_watchdog.
+    """
+    rpc = info_dict.get("__rpc")
+    call = functools.partial(rpc_call, downloader, rpc["port"], rpc["secret"]) if rpc else None
     started = time.time()
 
     status = {
@@ -174,26 +187,30 @@ def _download_with_progress(downloader, cmd, info_dict, popen_class, traverse_ob
         values = tuple(float(v) for v in traverse_obj(sources, (..., ..., key)) if v is not None) or (0,)
         return sum(values) / (len(values) if average else 1)
 
+    # An attempt told to stop before aria2c starts never writes a byte.
+    _raise_if_aborted()
     with popen_class(cmd, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as process:
-        if not _wait_for_rpc(downloader, call, process):
-            _, stderr = process.communicate()
-            return "", stderr, process.returncode
-
         try:
+            if call is None or not _wait_for_rpc(downloader, call, process):
+                returncode = _wait_watching_file(downloader, process, info_dict, status, started)
+                _, stderr = process.communicate()
+                return "", stderr, returncode
+
             downloader._hook_progress(status, info_dict)
             returncode = process.poll()
             idle_since = None
 
             while returncode is None:
+                _raise_if_aborted()
                 try:
                     # https://aria2.github.io/manual/en/html/aria2c.html#aria2.tellActive
                     active = call("aria2.tellActive")
                     done = call("aria2.tellStopped", [0, 1])
                 except ConnectionError:
-                    # The download itself is still going. Let it finish, just blind.
+                    # The download itself is still going. Let it finish, watching the file.
                     downloader.to_screen("[aria2c] RPC connection lost, waiting for the download to finish")
-                    _, stderr = process.communicate()
-                    return "", stderr, process.returncode
+                    returncode = _wait_watching_file(downloader, process, info_dict, status, started)
+                    break
 
                 downloaded = stat("totalLength", done) + stat("completedLength", active)
                 speed = stat("downloadSpeed", active)
@@ -258,9 +275,53 @@ def _stop(process, call) -> int:
     return process.wait()
 
 
+def _raise_if_aborted() -> None:
+    if attempt_aborted():
+        raise DownloadCancelled
+
+
+def _file_state(path) -> tuple[int, int] | None:
+    """Size and modification time of the file aria2c writes, or None before it exists."""
+    if not path:
+        return None
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
+def _wait_watching_file(downloader, process, info_dict, status, started) -> int:
+    """Wait for an aria2c that has no RPC server to answer, without going deaf.
+
+    This used to be process.communicate(): no progress hook ran until aria2c exited,
+    so a cancel never reached it, and the stall watchdog in core/download.py could not
+    tell a download still writing from a hung one. It killed both after 120 s, and on
+    Windows, where it cannot kill, it started a second attempt on the same file.
+
+    Instead, look at the file. Its size alone is not enough: aria2c opens 16
+    connections at spread offsets, so the size jumps near the end early on and then
+    stops moving while the middle fills in. Every write updates the modification time,
+    though. Each change runs the progress hooks, which is what the watchdog counts as
+    activity; a file that stops changing lets the watchdog fire, as it should.
+    """
+    path = info_dict.get("__videodl_tmpfilename")
+    last = _file_state(path)
+    while (returncode := process.poll()) is None:
+        _raise_if_aborted()
+        seen = _file_state(path)
+        if seen is not None and seen != last:
+            last = seen
+            status.update({"downloaded_bytes": seen[0], "elapsed": time.time() - started, "speed": None, "eta": None})
+            downloader._hook_progress(status, info_dict)
+        time.sleep(_RPC_POLL_INTERVAL)
+    return returncode
+
+
 def _wait_for_rpc(downloader, call, process) -> bool:
     """Poll aria2c's RPC server until it answers. False means carry on without progress."""
     for attempt in range(_RPC_STARTUP_ATTEMPTS):
+        _raise_if_aborted()
         if process.poll() is not None:
             downloader.to_screen(f"[aria2c] exited immediately with code {process.returncode}")
             return False

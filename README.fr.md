@@ -34,6 +34,7 @@ Toutes les [versions](https://github.com/Kenshin9977/video-dl/releases) sont ici
 - **Télécharge depuis tout ce que yt-dlp gère.** [La liste](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md) est longue.
 - **Vous rend un fichier montable.** *Prêt pour montage* remuxe la vidéo quand le codec plaît déjà à votre logiciel de montage, ce qui est instantané et sans perte, et ne réencode que lorsqu'il le faut. Les encodeurs matériels (NVENC, QuickSync, AMF, VideoToolbox) sont détectés et utilisés à la place du processeur.
 - **Prend la qualité demandée**, et la plus proche en dessous quand elle n'existe pas.
+- **Montre ce que vous allez récupérer** dès que vous collez un lien : miniature, titre, durée, et le poids de la qualité choisie (avec `~` quand le site ne donne qu'une estimation). Changez la qualité, le poids suit, sans redemander au site.
 - **Audio seul**, dans le codec de votre choix. *Musique seulement* va plus loin et retire les passages qui ne sont pas de la musique, via SponsorBlock.
 - **Découpe un extrait**, avec un timecode de début et de fin.
 - **Des playlists entières**, ou exactement les éléments que vous désignez.

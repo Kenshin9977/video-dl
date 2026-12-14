@@ -523,3 +523,11 @@ class TestLinkFromClipboard:
         page.window.on_event(SimpleNamespace(type=ft.WindowEventType.FOCUS))
 
         page.run_task.assert_called_once_with(app._offer_clipboard_link)
+
+
+def test_the_desktop_window_scrolls_rather_than_overflow(page):
+    """With presets, Advanced open no longer fits a 700 px tall screen (the UI tests' window)."""
+    app = VideodlApp(page)
+    app.build_gui()
+
+    assert page.scroll == ft.ScrollMode.AUTO

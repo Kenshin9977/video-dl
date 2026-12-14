@@ -2151,6 +2151,10 @@ class VideodlApp:
             )
         else:
             self.page.window.on_event = self._on_window_event
+            # The window grows to fit what it shows, but never past the screen: on a
+            # short screen (or the UI tests' fixed 700 px), Advanced open overflowed
+            # the page. Scroll instead; nothing to scroll when it all fits.
+            self.page.scroll = ft.ScrollMode.AUTO
             self.page.add(*controls)
 
     def check_for_update(self):

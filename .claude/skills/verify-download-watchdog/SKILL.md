@@ -53,7 +53,7 @@ Each fix was seen to matter: in the model, removing the stop signal breaks `Noth
 
 ## Coverage and sync
 
-Sync commit: `b24bab7`, plus the uncommitted watchdog fix on the branch `verify-download-watchdog`. When that fix lands, set `SYNC_COMMIT` in `check.py` and this line to the commit that contains it. Until then `check.py` warns that `core/download.py` and `core/aria2c_progress.py` changed; the model describes that change.
+Sync commit: `51a6173`, the commit that gave each attempt its own stop signal and stopped waiting on aria2c blind.
 
 | Model action | Code |
 |---|---|

@@ -31,7 +31,7 @@ TLC_URL = f"https://github.com/tlaplus/tlaplus/releases/download/{TLC_VERSION}/t
 TLC_SHA256 = "a44d1d017b5f3c3c3e55434793e4ab35e740d08f3da2327b4733a184f90ed8b6"
 
 # The commit at which the model was last confirmed to describe the covered code.
-SYNC_COMMIT = "b24bab7"
+SYNC_COMMIT = "51a6173"
 COVERED = [
     "core/download.py",  # download, create_ydl hooks, _extract_with_retries, _wait_for_attempt_to_end, _kill_new_children
     "core/callbacks.py",  # attempt_abort, attempt_aborted

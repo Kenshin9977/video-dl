@@ -32,14 +32,19 @@ Toutes les [versions](https://github.com/Kenshin9977/video-dl/releases) sont ici
 ## Ce qu'il fait
 
 - **Télécharge depuis tout ce que yt-dlp gère.** [La liste](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md) est longue.
+- **Reprend le lien que vous venez de copier.** Quand le champ Lien est vide et que vous revenez sur la fenêtre (ou lancez l'application), un lien du presse-papiers le remplit. Jamais par-dessus ce que vous avez tapé, jamais deux fois le même lien ; ça se désactive dans Avancé.
 - **Vous rend un fichier montable.** *Prêt pour montage* remuxe la vidéo quand le codec plaît déjà à votre logiciel de montage, ce qui est instantané et sans perte, et ne réencode que lorsqu'il le faut. Les encodeurs matériels (NVENC, QuickSync, AMF, VideoToolbox) sont détectés et utilisés à la place du processeur.
+- **Des préréglages** pour les cas courants : *Pour le montage* (Prêt pour montage, 1080p), *Musique* (audio seul, sans conversion), *Meilleure qualité* (la plus haute résolution, laissée telle quelle). Changez une option à la main et il affiche *Personnalisé*. Le choix est retenu.
 - **Prend la qualité demandée**, et la plus proche en dessous quand elle n'existe pas.
+- **Montre ce que vous allez récupérer** dès que vous collez un lien : miniature, titre, durée, et le poids de la qualité choisie (avec `~` quand le site ne donne qu'une estimation). Changez la qualité, le poids suit, sans redemander au site.
 - **Audio seul**, dans le codec de votre choix. *Musique seulement* va plus loin et retire les passages qui ne sont pas de la musique, via SponsorBlock.
 - **Découpe un extrait**, avec un timecode de début et de fin.
 - **Des playlists entières**, ou exactement les éléments que vous désignez.
-- **Les vidéos qui demandent une connexion**, avec les cookies de votre navigateur. Sous Windows, Chrome 127+ chiffre ses cookies pour que lui seul puisse les lire : exportez un `cookies.txt` et donnez-le à l'application, ou utilisez Firefox ou Edge, qu'elle lit directement.
+- **Les vidéos qui demandent une connexion**, avec les cookies de votre navigateur. Quand un téléchargement échoue faute de connexion, un bouton *Aide à la connexion* apparaît à côté de l'erreur et explique quoi faire (il est aussi dans Avancé, à côté de *Connexion depuis*). Sous Windows, Chrome 127+ chiffre ses cookies pour que lui seul puisse les lire : exportez un `cookies.txt` et donnez-le à l'application, ou utilisez Firefox ou Edge, qu'elle lit directement.
 - **Les sous-titres**, et un proxy si vous en avez besoin.
-- **Plusieurs liens d'affilée** : mettez-les en file avec le bouton `+`.
+- **Vous prévient quand c'est fini.** Une notification système quand un téléchargement se termine ou échoue pendant que la fenêtre est en arrière-plan (Windows, macOS, et Linux avec `notify-send`), et des boutons pour ouvrir le fichier ou l'afficher dans son dossier.
+- **Plusieurs liens d'affilée** : le bouton `+` ouvre la file. Collez un lien ou plusieurs, et chacun affiche où il en est (en attente, en cours avec sa progression, terminé, ou en échec avec la raison), avec un bouton pour le retirer ou le réessayer. Les liens ajoutés pendant un lot le rejoignent.
+- **Historique** : le bouton horloge en haut liste les 100 derniers téléchargements, avec leur date et leurs options. Ouvrez un fichier, affichez-le dans son dossier, ou téléchargez-le à nouveau avec les mêmes options. Gardé sur cet appareil seulement, sans cookies, proxy ni mots de passe.
 - **Partager vers video-dl sur Android.** Depuis l'appli YouTube, un navigateur ou toute appli qui a un bouton *Partager*, choisissez video-dl : il s'ouvre, ou revient au premier plan, avec le lien déjà dans le champ. Les mots autour du lien sont ignorés.
 - Les téléchargements passent par **aria2c** sur plusieurs connexions, et les deux barres, celle du téléchargement et celle du traitement, avancent vraiment.
 - Français, anglais et allemand. Clair et sombre.

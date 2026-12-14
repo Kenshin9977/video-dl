@@ -37,6 +37,8 @@ sys.modules["i18n.lang"] = _mock_lang
 # Force reimport so the module picks up our mocks
 sys.modules.pop("core.download", None)
 
+import core.download as download_mod  # noqa: E402
+from core.config_types import DownloadedFile  # noqa: E402
 from core.download import (  # noqa: E402
     _STATUS_PATTERNS,
     MAX_RETRIES,
@@ -552,3 +554,123 @@ class TestIpv4RetryOnBotCheck:
         with pytest.raises(Exception, match="not a bot"):
             download(ydl, config, cancel, MagicMock())
         assert ydl.extract_info.call_count == 2
+
+
+class TestTheDownloadedFilesAreReported:
+    """download() says which files it left, after every post-processing step."""
+
+    def test_audio_only_reports_where_yt_dlp_put_the_extracted_audio(self):
+        info = {
+            "title": "A song",
+            "webpage_url": "https://example.com/watch?v=1",
+            "requested_downloads": [{"filepath": "/dl/A song.opus"}],
+        }
+        files = _finish_download(MagicMock(), info, _make_config(audio_only=True), MagicMock(), MagicMock())
+
+        assert files == [DownloadedFile("/dl/A song.opus", "A song", "https://example.com/watch?v=1")]
+
+    @patch("core.download.post_download", return_value="/dl/clip.mp4")
+    def test_a_video_reports_the_path_after_the_remux(self, mock_pd):
+        cancel = MagicMock()
+        cancel.is_cancelled.return_value = False
+        config = _make_config()
+
+        files = _finish_download(MagicMock(), {"title": "clip", "ext": "webm"}, config, cancel, MagicMock())
+
+        assert files == [DownloadedFile("/dl/clip.mp4", "clip", config.url)]
+
+    @patch("core.download.post_download", side_effect=["/dl/1.mp4", "/dl/2.mp4"])
+    def test_a_playlist_reports_each_entry_with_its_own_link(self, mock_pd):
+        cancel = MagicMock()
+        cancel.is_cancelled.return_value = False
+        entries = [
+            {"title": "one", "ext": "mp4", "webpage_url": "https://example.com/1"},
+            {"title": "two", "ext": "mp4", "webpage_url": "https://example.com/2"},
+        ]
+
+        files = _finish_download(
+            MagicMock(), {"_type": "playlist", "entries": entries}, _make_config(), cancel, MagicMock()
+        )
+
+        assert [(f.path, f.url) for f in files] == [
+            ("/dl/1.mp4", "https://example.com/1"),
+            ("/dl/2.mp4", "https://example.com/2"),
+        ]
+
+
+# The interleavings the model in verification/download_watchdog found broken, run on
+# the real watching loop. The worker here behaves like aria2c without an RPC server:
+# silent (nothing ticks the watchdog), deaf to kills on Windows, and stopping only
+# when its own attempt's signal is set.
+class TestStoppingAnAttempt:
+    def _silent_worker(self, stats, on_start=None):
+        import threading as _threading
+
+        from core.callbacks import attempt_aborted
+
+        lock = _threading.Lock()
+
+        class Ydl:
+            params: dict = {}
+
+            def extract_info(self, url):
+                with lock:
+                    stats["running"] += 1
+                    stats["peak"] = max(stats["peak"], stats["running"])
+                    stats["started"] += 1
+                try:
+                    if on_start:
+                        on_start()
+                    while not attempt_aborted():
+                        time.sleep(0.01)
+                    stats["stopped"] += 1
+                    time.sleep(0.05)  # winding down takes a moment
+                    raise RuntimeError("aria2c killed")
+                finally:
+                    with lock:
+                        stats["running"] -= 1
+
+        return Ydl()
+
+    @pytest.fixture(autouse=True)
+    def _fast_watchdog(self, monkeypatch):
+        monkeypatch.setattr(download_mod, "WATCH_POLL", 0.01)
+        monkeypatch.setattr(download_mod, "CANCEL_JOIN", 1)
+        monkeypatch.setattr(download_mod, "BASE_BACKOFF", 0)
+
+    def test_a_stalled_attempt_ends_before_the_next_one_starts(self):
+        stats = {"running": 0, "peak": 0, "started": 0, "stopped": 0}
+        config = MagicMock(url="https://example.com/f.mp4")
+        cancel = MagicMock(is_cancelled=MagicMock(return_value=False))
+
+        with pytest.raises(DownloadTimeout):
+            download_mod._extract_with_retries(
+                self._silent_worker(stats), config, cancel, _StallDetector(stall_timeout=0)
+            )
+
+        assert stats["started"] == download_mod.MAX_RETRIES
+        assert stats["stopped"] == download_mod.MAX_RETRIES, "each stalled attempt was told to stop"
+        assert stats["peak"] == 1, "two attempts downloaded the same file at once"
+
+    def test_a_cancel_stops_the_running_attempt_not_just_the_wait(self):
+        stats = {"running": 0, "peak": 0, "started": 0, "stopped": 0}
+        config = MagicMock(url="https://example.com/f.mp4")
+        cancelled = {"flag": False}
+        cancel = MagicMock(is_cancelled=lambda: cancelled["flag"])
+
+        def user_presses_cancel():
+            cancelled["flag"] = True
+
+        with pytest.raises(DownloadCancelled):
+            download_mod._extract_with_retries(
+                self._silent_worker(stats, on_start=user_presses_cancel),
+                config,
+                cancel,
+                _StallDetector(stall_timeout=600),
+            )
+
+        deadline = time.monotonic() + 2
+        while stats["running"] and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert stats["stopped"] == 1
+        assert stats["running"] == 0, "the download kept running after DownloadCancelled"

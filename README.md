@@ -32,14 +32,19 @@ Every [release](https://github.com/Kenshin9977/video-dl/releases) is here. The a
 ## What it does
 
 - **Downloads from anything yt-dlp supports.** [The list](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md) is long.
+- **Picks up the link you just copied.** When the link field is empty and you come back to the window (or start the app), a link from the clipboard fills it. Never over what you typed, never the same link twice; it can be turned off in Advanced.
 - **Hands you an editable file.** *NLE Ready* remuxes the video when the codec is already one your editor likes, which is instant and lossless, and re-encodes only when it has to. Hardware encoders (NVENC, QuickSync, AMF, VideoToolbox) are detected and used instead of your CPU.
+- **Presets** for the usual cases: *For editing* (NLE Ready, 1080p), *Music* (audio only, no conversion), *Best quality* (the highest resolution, left as downloaded). Change an option by hand and it says *Custom*. The choice is remembered.
 - **Picks the quality you asked for**, and the closest one below when it does not exist.
+- **Shows what you are about to get** as soon as you paste a link: thumbnail, title, length, and the size the quality you picked will weigh (with `~` when the site only gives an estimate). Change the quality and the size follows, without asking the site again.
 - **Audio only**, in the codec of your choice. *Song only* goes further and cuts the non-music parts out, using SponsorBlock.
 - **Cuts a range**, with a start and an end timecode.
 - **Whole playlists**, or the exact items you name.
-- **Videos that need a login**, using the cookies from your browser. On Windows, Chrome 127+ encrypts its cookie store so that only Chrome can read it: export a `cookies.txt` and hand it to the app, or use Firefox or Edge, which it can read directly.
+- **Videos that need a login**, using the cookies from your browser. When a download fails for want of one, a *Login help* button shows up next to the error and walks you through it (it is also in Advanced, next to *Login from*). On Windows, Chrome 127+ encrypts its cookie store so that only Chrome can read it: export a `cookies.txt` and hand it to the app, or use Firefox or Edge, which it can read directly.
 - **Subtitles**, and a proxy if you need one.
-- **Several links at a time**: queue them up with the `+` button.
+- **Tells you when it is done.** A system notification when a download finishes or fails while the window is in the background (Windows, macOS, and Linux with `notify-send`), and buttons to open the file or show it in its folder.
+- **Several links at a time**: the `+` button opens the queue. Paste one link or many, and each shows where it stands (waiting, downloading with its progress, done, or failed with the reason), with a button to remove it or retry it. Links added while a batch runs join it.
+- **History**: the clock button at the top lists the last 100 downloads, with their date and options. Open a file, show it in its folder, or download it again with the same options. Kept on this device only, without cookies, proxy or passwords.
 - **Share to video-dl on Android.** From the YouTube app, a browser or any app with a *Share* button, pick video-dl: it opens, or comes back to the front, with the link already in the field. Words around the link are left out.
 - Downloads run through **aria2c** over several connections, and both bars, the download and the processing one, actually move.
 - English, French and German. Light and dark.

@@ -485,3 +485,32 @@ class TestProgressFfmpeg:
                 MagicMock(),
                 120,
             )
+
+
+class TestTheFinalPathIsReported:
+    """The window offers to open the file: it has to be the one left on disk."""
+
+    @patch("core.encode._progress_ffmpeg")
+    @patch("core.encode.os.rename")
+    @patch("core.encode.os.remove")
+    @patch("core.encode.os.path.isfile", return_value=True)
+    def test_a_prores_encode_ends_up_as_mov(self, mock_isfile, mock_rm, mock_rename, mock_prog):
+        cancel = MagicMock()
+        cancel.is_cancelled.return_value = False
+        args = (True, True, 1080, "ProRes", cancel, MagicMock(), 120, {"ffmpeg": "ffmpeg"})
+
+        assert _ffmpeg_video("/tmp/video.webm", *args) == "/tmp/video.mov"
+        assert mock_rename.call_args.kwargs["dst"] == "/tmp/video.mov"
+
+    @patch("core.encode._progress_ffmpeg")
+    @patch("core.encode.os.remove")
+    @patch("core.encode.os.path.isfile", return_value=True)
+    def test_a_cancelled_encode_leaves_the_download_where_it_was(self, mock_isfile, mock_rm, mock_prog):
+        cancel = MagicMock()
+        cancel.is_cancelled.return_value = True
+        args = (True, True, 1080, "x264", cancel, MagicMock(), 120, {"ffmpeg": "ffmpeg"})
+
+        assert _ffmpeg_video("/tmp/video.webm", *args) == "/tmp/video.webm"
+
+    def test_best_keeps_the_download_as_is(self):
+        assert post_process_dl("/tmp/video.webm", "Best", MagicMock(), MagicMock()) == "/tmp/video.webm"

@@ -44,11 +44,31 @@ class GuiField(enum.Enum):
     original_video_placeholder = enum.auto()
     original_audio_placeholder = enum.auto()
     open_folder = enum.auto()
+    open_file = enum.auto()
     login_from = enum.auto()
     login_from_tooltip = enum.auto()
     login_from_none = enum.auto()
     proxy = enum.auto()
     proxy_placeholder = enum.auto()
+
+    # Presets
+    preset = enum.auto()
+    preset_tooltip = enum.auto()
+    preset_editing = enum.auto()
+    preset_music = enum.auto()
+    preset_best = enum.auto()
+    preset_custom = enum.auto()
+
+    # Link from the clipboard
+    clipboard_link = enum.auto()
+    clipboard_link_tooltip = enum.auto()
+
+    # History
+    history = enum.auto()
+    history_empty = enum.auto()
+    history_clear = enum.auto()
+    history_again = enum.auto()
+    history_missing = enum.auto()
 
     # Main window properties
     width = enum.auto()
@@ -76,6 +96,11 @@ class GuiField(enum.Enum):
     chrome_cookies_old_warning = enum.auto()
     chrome_cookies_store_link = enum.auto()
 
+    # Login help, shown when a download needs a login
+    login_help = enum.auto()
+    login_help_title = enum.auto()
+    login_help_intro = enum.auto()
+
     # Progress window
     download = enum.auto()
     process = enum.auto()
@@ -96,6 +121,18 @@ class GuiField(enum.Enum):
     queue_dialog_ok = enum.auto()
     queue_dialog_clear = enum.auto()
     queue_invalid_urls = enum.auto()
+    queue_add = enum.auto()
+    queue_empty = enum.auto()
+    queue_waiting = enum.auto()
+    queue_done = enum.auto()
+    queue_retry = enum.auto()
+    queue_remove = enum.auto()
+    queue_clear_finished = enum.auto()
+
+    # System notification at the end of a download
+    notify_done = enum.auto()
+    notify_done_many = enum.auto()
+    notify_failed = enum.auto()
 
     # Error dialog
     error_copy = enum.auto()
@@ -369,9 +406,29 @@ def get_text(field: GuiField) -> str:
             Language.german: "Audiostream",
         },
         GuiField.open_folder: {
-            Language.english: "Open folder",
-            Language.french: "Ouvrir le dossier",
-            Language.german: "Ordner öffnen",
+            Language.english: "Show in folder",
+            Language.french: "Afficher dans le dossier",
+            Language.german: "Im Ordner anzeigen",
+        },
+        GuiField.open_file: {
+            Language.english: "Open file",
+            Language.french: "Ouvrir le fichier",
+            Language.german: "Datei öffnen",
+        },
+        GuiField.notify_done: {
+            Language.english: "Download finished",
+            Language.french: "Téléchargement terminé",
+            Language.german: "Download abgeschlossen",
+        },
+        GuiField.notify_done_many: {
+            Language.english: "{count} files downloaded",
+            Language.french: "{count} fichiers téléchargés",
+            Language.german: "{count} Dateien heruntergeladen",
+        },
+        GuiField.notify_failed: {
+            Language.english: "Download failed",
+            Language.french: "Échec du téléchargement",
+            Language.german: "Download fehlgeschlagen",
         },
         GuiField.login_from: {
             Language.english: "Login from",
@@ -495,9 +552,44 @@ def get_text(field: GuiField) -> str:
             Language.german: "Leeren",
         },
         GuiField.queue_invalid_urls: {
-            Language.english: "Some URLs were invalid and removed",
-            Language.french: "Certaines URLs invalides ont été retirées",
-            Language.german: "Einige ungültige URLs wurden entfernt",
+            Language.english: "Lines that are not links were skipped",
+            Language.french: "Les lignes qui ne sont pas des liens ont été ignorées",
+            Language.german: "Zeilen ohne gültigen Link wurden übersprungen",
+        },
+        GuiField.queue_add: {
+            Language.english: "Add to the queue",
+            Language.french: "Ajouter à la file",
+            Language.german: "Zur Warteschlange hinzufügen",
+        },
+        GuiField.queue_empty: {
+            Language.english: "Nothing queued. Paste one or more links above.",
+            Language.french: "File vide. Collez un ou plusieurs liens ci-dessus.",
+            Language.german: "Warteschlange leer. Fügen Sie oben einen oder mehrere Links ein.",
+        },
+        GuiField.queue_waiting: {
+            Language.english: "Waiting",
+            Language.french: "En attente",
+            Language.german: "Wartet",
+        },
+        GuiField.queue_done: {
+            Language.english: "Done",
+            Language.french: "Terminé",
+            Language.german: "Fertig",
+        },
+        GuiField.queue_retry: {
+            Language.english: "Retry",
+            Language.french: "Réessayer",
+            Language.german: "Erneut versuchen",
+        },
+        GuiField.queue_remove: {
+            Language.english: "Remove",
+            Language.french: "Retirer",
+            Language.german: "Entfernen",
+        },
+        GuiField.queue_clear_finished: {
+            Language.english: "Clear finished",
+            Language.french: "Retirer les terminés",
+            Language.german: "Erledigte entfernen",
         },
         GuiField.error_copy: {
             Language.english: "Copy",
@@ -518,6 +610,71 @@ def get_text(field: GuiField) -> str:
             Language.english: "Click for details",
             Language.french: "Cliquer pour les détails",
             Language.german: "Klicken für Details",
+        },
+        GuiField.preset: {
+            Language.english: "Preset",
+            Language.french: "Préréglage",
+            Language.german: "Voreinstellung",
+        },
+        GuiField.preset_tooltip: {
+            Language.english: "Sets the options below in one go",
+            Language.french: "Règle les options ci-dessous d'un coup",
+            Language.german: "Stellt die Optionen unten auf einmal ein",
+        },
+        GuiField.preset_editing: {
+            Language.english: "For editing",
+            Language.french: "Pour le montage",
+            Language.german: "Für den Schnitt",
+        },
+        GuiField.preset_music: {
+            Language.english: "Music",
+            Language.french: "Musique",
+            Language.german: "Musik",
+        },
+        GuiField.preset_best: {
+            Language.english: "Best quality",
+            Language.french: "Meilleure qualité",
+            Language.german: "Beste Qualität",
+        },
+        GuiField.preset_custom: {
+            Language.english: "Custom",
+            Language.french: "Personnalisé",
+            Language.german: "Benutzerdefiniert",
+        },
+        GuiField.clipboard_link: {
+            Language.english: "Paste links from the clipboard",
+            Language.french: "Coller les liens du presse-papiers",
+            Language.german: "Links aus der Zwischenablage einfügen",
+        },
+        GuiField.clipboard_link_tooltip: {
+            Language.english: "When the link field is empty, fill it with a link you just copied",
+            Language.french: "Quand le champ Lien est vide, y mettre le lien que vous venez de copier",
+            Language.german: "Ist das Linkfeld leer, wird ein gerade kopierter Link eingefügt",
+        },
+        GuiField.history: {
+            Language.english: "History",
+            Language.french: "Historique",
+            Language.german: "Verlauf",
+        },
+        GuiField.history_empty: {
+            Language.english: "Nothing downloaded yet.",
+            Language.french: "Rien de téléchargé pour l'instant.",
+            Language.german: "Noch nichts heruntergeladen.",
+        },
+        GuiField.history_clear: {
+            Language.english: "Clear history",
+            Language.french: "Effacer l'historique",
+            Language.german: "Verlauf löschen",
+        },
+        GuiField.history_again: {
+            Language.english: "Download again",
+            Language.french: "Télécharger à nouveau",
+            Language.german: "Erneut herunterladen",
+        },
+        GuiField.history_missing: {
+            Language.english: "The file is no longer there",
+            Language.french: "Le fichier n'est plus là",
+            Language.german: "Die Datei ist nicht mehr da",
         },
         GuiField.width: {
             Language.english: 530,
@@ -554,17 +711,17 @@ def get_text(field: GuiField) -> str:
             Language.english: (
                 "Chrome cookies cannot be read (App-Bound Encryption, Chrome 127+, Windows). "
                 "Install «Get cookies.txt LOCALLY» from the Chrome Web Store, export your cookies, "
-                "and select the file in the advanced options."
+                "then select the file through «Login help»."
             ),
             Language.french: (
                 "Les cookies Chrome ne peuvent pas être lus (App-Bound Encryption, Chrome 127+, Windows). "
                 "Installez «Get cookies.txt LOCALLY» depuis le Chrome Web Store, exportez vos cookies "
-                "et sélectionnez le fichier dans les options avancées."
+                "puis sélectionnez le fichier via «Aide à la connexion»."
             ),
             Language.german: (
                 "Chrome-Cookies können nicht gelesen werden (App-Bound Encryption, Chrome 127+, Windows). "
                 "Installieren Sie «Get cookies.txt LOCALLY» aus dem Chrome Web Store, exportieren Sie Ihre Cookies "
-                "und wählen Sie die Datei in den erweiterten Optionen aus."
+                "und wählen Sie die Datei dann über «Anmeldehilfe» aus."
             ),
         },
         GuiField.error_login_required: {
@@ -687,6 +844,34 @@ def get_text(field: GuiField) -> str:
             Language.english: "Open «Get cookies.txt LOCALLY» in Chrome Web Store",
             Language.french: "Ouvrir «Get cookies.txt LOCALLY» dans le Chrome Web Store",
             Language.german: "«Get cookies.txt LOCALLY» im Chrome Web Store öffnen",
+        },
+        GuiField.login_help: {
+            Language.english: "Login help",
+            Language.french: "Aide à la connexion",
+            Language.german: "Anmeldehilfe",
+        },
+        GuiField.login_help_title: {
+            Language.english: "Videos that need a login",
+            Language.french: "Vidéos qui demandent une connexion",
+            Language.german: "Videos, die eine Anmeldung erfordern",
+        },
+        GuiField.login_help_intro: {
+            Language.english: (
+                "Some videos only play for a signed-in account: age-restricted, private or members-only. "
+                "video-dl can use the login of one of your browsers. Sign in to the site in that browser, "
+                "then pick the browser in «Login from», under Advanced."
+            ),
+            Language.french: (
+                "Certaines vidéos ne sont visibles qu'avec un compte connecté : restriction d'âge, vidéo privée "
+                "ou réservée aux membres. video-dl peut utiliser la connexion d'un de vos navigateurs. "
+                "Connectez-vous au site dans ce navigateur, puis choisissez-le dans «Connexion depuis», "
+                "dans Avancé."
+            ),
+            Language.german: (
+                "Manche Videos sind nur mit einem angemeldeten Konto abspielbar: Altersbeschränkung, privat "
+                "oder nur für Mitglieder. video-dl kann die Anmeldung eines Ihrer Browser verwenden. Melden Sie "
+                "sich in diesem Browser bei der Seite an und wählen Sie ihn dann unter Erweitert in «Anmeldung von»."
+            ),
         },
     }
     return ui_text[field][_current_language]  # type: ignore[index]

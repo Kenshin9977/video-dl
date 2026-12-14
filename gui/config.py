@@ -46,6 +46,9 @@ CK_COOKIES_FILE = "Cookies file"
 CK_PROXY = "Proxy"
 CK_CHECK_UPDATES = "Check for updates"
 CK_SKIPPED_VERSION = "Skipped version"
+CK_PRESET = "Preset"
+CK_CLIPBOARD_LINK = "Link from clipboard"
+CK_LAST_OFFERED_LINK = "Last offered link"
 
 
 class VideodlConfig:
@@ -60,6 +63,11 @@ class VideodlConfig:
 
     def update(self, key, value):
         self.config[USER_OPTIONS][key] = value
+        self._save()
+
+    def update_many(self, values: dict[str, Any]):
+        """Several options, one write."""
+        self.config[USER_OPTIONS].update(values)
         self._save()
 
     def _create_default(self) -> dict[str, Any]:
@@ -85,6 +93,9 @@ class VideodlConfig:
                 CK_PROXY: "",
                 CK_CHECK_UPDATES: True,
                 CK_SKIPPED_VERSION: "",
+                CK_PRESET: "editing",
+                CK_CLIPBOARD_LINK: True,
+                CK_LAST_OFFERED_LINK: "",
             }
         }
         self._save(config)
@@ -142,6 +153,9 @@ class VideodlConfig:
                 and isinstance(opts.get(CK_PROXY, ""), str)
                 and isinstance(opts.get(CK_CHECK_UPDATES, True), bool)
                 and isinstance(opts.get(CK_SKIPPED_VERSION, ""), str)
+                and isinstance(opts.get(CK_PRESET, ""), str)
+                and isinstance(opts.get(CK_CLIPBOARD_LINK, True), bool)
+                and isinstance(opts.get(CK_LAST_OFFERED_LINK, ""), str)
                 and VideodlConfig._logic_is_respected(opts)
             )
         except KeyError:

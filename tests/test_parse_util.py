@@ -1,6 +1,6 @@
 import pytest
 
-from utils.parse_util import simple_traverse, validate_url
+from utils.parse_util import link_from_clipboard, simple_traverse, validate_url
 
 
 class TestSimpleTraverse:
@@ -65,3 +65,33 @@ class TestValidateUrl:
     )
     def test_invalid_urls(self, url):
         assert validate_url(url) is False
+
+
+class TestLinkFromClipboard:
+    def test_a_copied_link_with_stray_whitespace(self):
+        assert link_from_clipboard("  https://www.youtube.com/watch?v=abc\n") == "https://www.youtube.com/watch?v=abc"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            None,
+            "",
+            "   ",
+            "just some words",
+            "look at https://example.com/video",
+            "https://example.com/a\nhttps://example.com/b",
+            "C:/Users/me/video.mp4",
+            "file:///home/me/video.mp4",
+            "vscode://settings",
+            "mailto:me@example.com",
+        ],
+    )
+    def test_anything_but_one_web_link_is_left_alone(self, text):
+        assert link_from_clipboard(text) is None
+
+    def test_never_the_same_link_twice(self):
+        assert link_from_clipboard("https://example.com/v", already_offered="https://example.com/v") is None
+        assert (
+            link_from_clipboard("https://example.com/w", already_offered="https://example.com/v")
+            == "https://example.com/w"
+        )

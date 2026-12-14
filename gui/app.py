@@ -92,6 +92,7 @@ from gui.config import (
     VideodlConfig,
 )
 from gui.download_queue import DONE, DOWNLOADING, ERROR, WAITING, DownloadQueue, QueueItem
+from gui.history import DownloadHistory, HistoryEntry, history_file
 from gui.options import ACODECS, BROWSERS, FRAMERATE, QUALITY, VCODECS
 from gui.presets import PRESET_CUSTOM, PRESET_LABELS, PRESETS, matching_preset
 from i18n.lang import GuiField as GF
@@ -799,6 +800,28 @@ class VideodlApp:
             ),
             actions=[self._queue_clear_finished_button, self._queue_clear_button, self._queue_close_button],
         )
+        # The last downloads, kept next to the config: open them, show them, or
+        # download them again with the options they were made with.
+        self._history = DownloadHistory(history_file())
+        self.history_button = ft.IconButton(
+            icon=Icons.HISTORY,
+            tooltip=gt(GF.history),
+            on_click=self._open_history_dialog,
+        )
+        self._history_title = Text(gt(GF.history))
+        self._history_empty_text = Text(gt(GF.history_empty), size=12, color=Colors.ON_SURFACE_VARIANT)
+        self._history_list = Column(spacing=4, scroll=ft.ScrollMode.AUTO, expand=True)
+        self._history_clear_button = ft.TextButton(gt(GF.history_clear), on_click=self._clear_history_clicked)
+        self._history_close_button = ft.TextButton(gt(GF.error_close), on_click=lambda _e: self.page.pop_dialog())
+        self._history_dialog = ft.AlertDialog(
+            title=self._history_title,
+            content=ft.Container(
+                content=Column(controls=[self._history_empty_text, self._history_list], spacing=6),
+                width=480,
+                height=360,
+            ),
+            actions=[self._history_clear_button, self._history_close_button],
+        )
         self.tomlconfig = VideodlConfig(default_dark=_system_is_dark(self.page))
         self.preset.value = self._current_preset()
 
@@ -1139,6 +1162,11 @@ class VideodlApp:
         self._queue_clear_finished_button.content = gt(GF.queue_clear_finished)
         self._queue_clear_button.content = gt(GF.queue_dialog_clear)
         self._queue_close_button.content = gt(GF.error_close)
+        self.history_button.tooltip = gt(GF.history)
+        self._history_title.value = gt(GF.history)
+        self._history_empty_text.value = gt(GF.history_empty)
+        self._history_clear_button.content = gt(GF.history_clear)
+        self._history_close_button.content = gt(GF.error_close)
         self._render_queue()
         self.advanced_section.title = gt(GF.advanced)
         self.download_button.content = gt(GF.download)
@@ -1506,6 +1534,11 @@ class VideodlApp:
             # "Custom" sets nothing: it is whatever the options are now.
             self.tomlconfig.update(CK_PRESET, PRESET_CUSTOM)
             return
+        self._apply_options(values)
+        self.page.update()
+
+    def _apply_options(self, values: dict):
+        """Set format options at once (a preset, a download from the history), and save them."""
         controls = self._preset_controls()
         for key, value in values.items():
             controls[key].value = value
@@ -1516,9 +1549,9 @@ class VideodlApp:
         self._apply_original_state(bool(self.original_checkbox.value))
         self._update_codec_tooltips()
         self._update_encode_indicator()
-        self.tomlconfig.update_many({**values, CK_SONG_ONLY: bool(self.song_only.value), CK_PRESET: preset})
+        self.preset.value = self._current_preset()
+        self.tomlconfig.update_many({**values, CK_SONG_ONLY: bool(self.song_only.value), CK_PRESET: self.preset.value})
         self._preview_options_changed()
-        self.page.update()
 
     def _chrome_needs_cookies_file(self) -> bool:
         """Chrome picked on Windows, where only a cookies.txt gets its login through."""
@@ -2044,6 +2077,148 @@ class VideodlApp:
         self.page.pop_dialog()
         self._url_validate(self.media_link.value)
 
+    def _history_options(self) -> dict:
+        """What the history keeps of the options: enough to download again, nothing private."""
+        return {
+            CK_VQUALITY: self.quality.value,
+            CK_FRAMERATE: self.framerate.value,
+            CK_NLE_READY: bool(self.nle_ready.value),
+            CK_AUDIO_ONLY: bool(self.audio_only.value),
+            CK_SONG_ONLY: bool(self.song_only.value),
+            CK_VCODEC: self.video_codec.value,
+            CK_ACODEC: self.audio_codec.value,
+            CK_ORIGINAL: bool(self.original_checkbox.value),
+            CK_SUBTITLES: bool(self.subtitles.value),
+            CK_PLAYLIST: bool(self.playlist.value),
+        }
+
+    def _open_history_dialog(self, e):
+        self._render_history()
+        self.page.show_dialog(self._history_dialog)
+
+    def _render_history(self):
+        entries = self._history.entries
+        self._history_list.controls = [self._history_row(entry) for entry in entries]
+        self._history_empty_text.visible = not entries
+        self._history_clear_button.visible = bool(entries)
+
+    def _history_summary(self, entry: HistoryEntry) -> str:
+        options = entry.options
+        when = entry.date.replace("T", " ")[:16]
+        preset = matching_preset(options)
+        if preset != PRESET_CUSTOM:
+            what = gt(PRESET_LABELS[preset])
+        elif options.get(CK_AUDIO_ONLY):
+            what = gt(GF.audio_only)
+        else:
+            what = str(options.get(CK_VQUALITY) or "")
+        return "  ·  ".join(part for part in (when, what) if part)
+
+    def _history_row(self, entry: HistoryEntry) -> ft.Control:
+        exists = os.path.isfile(entry.path)
+        actions: list[ft.Control] = []
+        # Desktop only, like after a download: Android cannot hand a file to another app.
+        if not self._mobile:
+            actions += [
+                ft.IconButton(
+                    icon=Icons.PLAY_CIRCLE_OUTLINE,
+                    icon_size=18,
+                    tooltip=gt(GF.open_file) if exists else gt(GF.history_missing),
+                    disabled=not exists,
+                    on_click=lambda _e, path=entry.path: runtime.get_paths().open_file(path),
+                ),
+                ft.IconButton(
+                    icon=Icons.FOLDER_OPEN,
+                    icon_size=18,
+                    tooltip=gt(GF.open_folder),
+                    on_click=lambda _e, entry=entry: self._show_history_entry(entry),
+                ),
+            ]
+        actions.append(
+            ft.IconButton(
+                icon=Icons.REPLAY,
+                icon_size=18,
+                tooltip=gt(GF.history_again),
+                disabled=self.cancel_button.visible,
+                on_click=lambda _e, entry=entry: self._download_again(entry),
+            )
+        )
+        return Row(
+            controls=[
+                Column(
+                    controls=[
+                        Text(
+                            entry.title,
+                            size=13,
+                            weight=FontWeight.W_500,
+                            max_lines=1,
+                            overflow=ft.TextOverflow.ELLIPSIS,
+                            tooltip=entry.url,
+                            color=None if exists else Colors.ON_SURFACE_VARIANT,
+                        ),
+                        Text(self._history_summary(entry), size=11, color=Colors.ON_SURFACE_VARIANT),
+                    ],
+                    spacing=2,
+                    tight=True,
+                    expand=True,
+                ),
+                *actions,
+            ],
+            spacing=2,
+        )
+
+    def _show_history_entry(self, entry: HistoryEntry):
+        if os.path.isfile(entry.path):
+            runtime.get_paths().reveal_file(entry.path)
+        elif os.path.isdir(os.path.dirname(entry.path)):
+            runtime.get_paths().open_folder(os.path.dirname(entry.path))
+
+    def _clear_history_clicked(self, e):
+        self._history.clear()
+        self._render_history()
+        self.page.update()
+
+    def _restorable_options(self, options: dict) -> dict:
+        """The saved options that still make sense: the file is the user's, keep what is valid."""
+        allowed = {CK_VQUALITY: QUALITY, CK_FRAMERATE: FRAMERATE, CK_VCODEC: VCODECS, CK_ACODEC: ACODECS}
+        restored = {}
+        for key in self._preset_controls():
+            if key not in options:
+                continue
+            value = options[key]
+            if key in allowed:
+                if value in allowed[key]:
+                    restored[key] = value
+            elif isinstance(value, bool):
+                restored[key] = value
+        # The original streams were picked for that one video, from its own list:
+        # they cannot be picked again blind. Back to the converted streams.
+        if CK_ORIGINAL in restored:
+            restored[CK_ORIGINAL] = False
+        return restored
+
+    def _download_again(self, entry: HistoryEntry):
+        """Put the link back with the options it was downloaded with, and download it."""
+        if self.cancel_button.visible:
+            return
+        self.page.pop_dialog()
+        options = entry.options
+        self._apply_options(self._restorable_options(options))
+        if isinstance(options.get(CK_SUBTITLES), bool):
+            self.subtitles.value = options[CK_SUBTITLES]
+            self.tomlconfig.update(CK_SUBTITLES, options[CK_SUBTITLES])
+        if isinstance(options.get(CK_PLAYLIST), bool) and options[CK_PLAYLIST] != bool(self.playlist.value):
+            self.playlist.value = options[CK_PLAYLIST]
+            self.tomlconfig.update(CK_PLAYLIST, options[CK_PLAYLIST])
+            self.indices.value = False
+            self.indices.disabled = not self.playlist.value
+            self.tomlconfig.update(CK_INDICES, False)
+            self._index_change()
+        self.media_link.value = entry.url
+        self._url_validate(entry.url)
+        if not self.download_button.disabled:
+            self._start_download(include_main=True)
+
     def _download_clicked(self, event):
         self._start_download(include_main=True)
 
@@ -2118,6 +2293,7 @@ class VideodlApp:
             self._reset_after_download()
             return
         target_vcodec = self._get_effective_vcodec()
+        history_options = self._history_options()
         done_count = 0
         previous_host = None
         # Items are taken one at a time, not listed up front: links added, removed or
@@ -2163,6 +2339,7 @@ class VideodlApp:
             try:
                 files = await asyncio.to_thread(download, ydl, config, cancel_token, progress_cb)
                 downloaded += files
+                self._history.add(files, history_options)
                 self._queue.finish(item, files[0].title if len(files) == 1 else "")
             except Exception as e:
                 report = build_error_report(e)
@@ -2294,7 +2471,11 @@ class VideodlApp:
             ]
         controls: list[ft.Control] = [
             Row(
-                controls=[self.language_button, self.theme, self.version_number],
+                controls=[
+                    self.language_button,
+                    self.theme,
+                    Row(controls=[self.history_button, self.version_number], spacing=4, tight=True),
+                ],
                 alignment=MainAxisAlignment.SPACE_BETWEEN,
             ),
             Row(controls=[self.media_link, self.queue_button]),

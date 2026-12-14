@@ -44,6 +44,7 @@ Every [release](https://github.com/Kenshin9977/video-dl/releases) is here. The a
 - **Subtitles**, and a proxy if you need one.
 - **Tells you when it is done.** A system notification when a download finishes or fails while the window is in the background (Windows, macOS, and Linux with `notify-send`), and buttons to open the file or show it in its folder.
 - **Several links at a time**: the `+` button opens the queue. Paste one link or many, and each shows where it stands (waiting, downloading with its progress, done, or failed with the reason), with a button to remove it or retry it. Links added while a batch runs join it.
+- **History**: the clock button at the top lists the last 100 downloads, with their date and options. Open a file, show it in its folder, or download it again with the same options. Kept on this device only, without cookies, proxy or passwords.
 - Downloads run through **aria2c** over several connections, and both bars, the download and the processing one, actually move.
 - English, French and German. Light and dark.
 

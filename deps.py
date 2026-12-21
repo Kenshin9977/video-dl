@@ -48,7 +48,7 @@ ARIA2_REPO = "Kenshin9977/aria2"
 # QuickJS, compiled from source for Android. Pinned to a commit: the project has no
 # releases, and a moving master would make two builds of the same tag differ.
 # renovate: datasource=git-refs depName=quickjs packageName=https://github.com/bellard/quickjs currentValue=master
-QUICKJS_COMMIT = "1cbb32a0b5d235b04cfffb55889958b4ea147fed"
+QUICKJS_COMMIT = "6daaa0f12ac4614ffe81376f6f86cc962d4693e7"
 QUICKJS_REPO = "https://github.com/bellard/quickjs"
 
 # The Android NDK the APK is built with.

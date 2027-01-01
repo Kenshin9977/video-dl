@@ -8,7 +8,9 @@ name: Canary
 # real download and the frozen binary's selftest against it.
 #
 # A red canary does not mean anything is broken for users. It means the next bump
-# will be, and it opens an issue saying so.
+# will be, and it opens an issue saying so. When the run broke before testing anything
+# (an apt mirror down, a download that failed), the issue says that instead: yt-dlp is
+# only named when one of its own checks failed.
 
 on:
   schedule:
@@ -24,6 +26,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.ytdlp.outputs.version }}
+      ytdlp_broke: >-
+        ${{ steps.patches.outcome == 'failure' || steps.download.outcome == 'failure'
+        || steps.selftest.outcome == 'failure' }}
     # Without this, every `uv run` below re-syncs the environment from uv.lock and
     # quietly undoes the upgrade, so the canary tests the pinned yt-dlp instead of
     # the newest one. It did exactly that, greenly, until it was noticed.
@@ -49,19 +54,23 @@ jobs:
           echo "Testing against yt-dlp $version (pinned: $pinned)"
 
       - name: The patches must still apply
+        id: patches
         run: uv run pytest tests/test_ytdlp_patch.py tests/test_aria2c_progress.py -v
 
       - name: A real download must still work
+        id: download
         run: uv run pytest -m network -v
 
-      - name: The frozen binary must still start
+      - name: Freeze the binary
         # specs/flet_client.py reads the client's SHA-256 from the GitHub API, which
         # allows 60 unauthenticated calls an hour per IP, shared across runners.
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          uv run pyinstaller specs/Linux-video-dl.spec
-          ./dist/video-dl --selftest
+        run: uv run pyinstaller specs/Linux-video-dl.spec
+
+      - name: The frozen binary must still start
+        id: selftest
+        run: ./dist/video-dl --selftest
 
   report:
     needs: latest-ytdlp
@@ -75,17 +84,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.latest-ytdlp.outputs.version }}
+          YTDLP_BROKE: ${{ needs.latest-ytdlp.outputs.ytdlp_broke }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          title="yt-dlp ${VERSION:-latest} breaks video-dl"
-          existing=$(gh issue list --label canary --state open --json number,title \
-            --jq ".[] | select(.title == \"$title\") | .number")
-          body="The canary ran against yt-dlp ${VERSION:-latest} and failed: $RUN
+          if [ "$YTDLP_BROKE" = "true" ]; then
+            title="yt-dlp ${VERSION:-latest} breaks video-dl"
+            body="The canary ran against yt-dlp ${VERSION:-latest} and failed: $RUN
 
           Nothing is broken for users yet. It will be the next time the pin is bumped, so
           fix it before merging that bump. If a runtime patch stopped applying, the seam
           tests in tests/test_ytdlp_patch.py or tests/test_aria2c_progress.py say which one."
+          else
+            title="The canary could not run"
+            body="The canary failed outside its yt-dlp checks: $RUN
 
+          This does not point at yt-dlp ${VERSION:-latest}. Usually a mirror or a download
+          that was down: close this if the next run is green."
+          fi
+          existing=$(gh issue list --label canary --state open --json number,title \
+            --jq ".[] | select(.title == \"$title\") | .number")
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body "Still failing: $RUN"
           else

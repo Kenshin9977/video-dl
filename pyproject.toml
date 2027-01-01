@@ -119,4 +119,4 @@ filterwarnings = [
 # are real: a real download, a real ffmpeg run. They are excluded by default, and
 # run by the `download` CI job and the daily canary with `-m network`.
 addopts = "-m 'not network'"
-markers = ["network: hits the real network"]
+markers = ["network: a real download over HTTP (from localhost) through the real yt-dlp"]

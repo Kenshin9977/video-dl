@@ -1,16 +1,24 @@
-"""A real download, over the real network, through the real yt-dlp.
+"""A real download, over real HTTP, through the real yt-dlp.
 
 Everything else in this suite mocks the network. This does not, which is the point:
 it is what gives an unattended yt-dlp bump the right to merge. It proves the version
 Renovate proposes can still fetch a file, still run its ffmpeg postprocessor, and
 still drive both progress bars through our two runtime patches.
 
+The file comes from a server on localhost, which makes the clip itself. It used to come
+from blender.org, which cost seven weeks of red CI when a file moved, then false "yt-dlp
+breaks video-dl" alarms when Cloudflare began answering CI runners with a 403.
+
 Marked `network`, so it is excluded from the default run (see pyproject.toml) and
 runs in the `download` CI job and the daily canary.
 """
 
 import shutil
+import subprocess
 import sys
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import MagicMock
 
 import pytest
@@ -29,14 +37,31 @@ pytestmark = [
     pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not on PATH"),
 ]
 
-# A small, stable, direct http file. Deliberately not YouTube: YouTube blocks
-# datacenter IPs often enough that gating a merge on it would train us to ignore a
-# red CI. The YouTube run is a separate, informational CI step.
-#
-# Not Big Buck Bunny any more: blender.org re-hosted that whole directory as .zip in
-# July 2026 and the plain .mp4 started 404ing, which held every merge gate red for
-# seven weeks. This trailer has sat at the same URL since 2010.
-SAMPLE = "https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4"
+
+class _QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+
+@pytest.fixture(scope="module")
+def sample(tmp_path_factory):
+    """The URL of a one-minute clip on localhost. Not YouTube: it blocks datacenter IPs."""
+    root = tmp_path_factory.mktemp("media")
+    subprocess.run(
+        [
+            shutil.which("ffmpeg"), "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc=duration=60:size=320x240:rate=25",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=60",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+            str(root / "sample.mp4"),
+        ],
+        check=True,
+    )  # fmt: skip
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(_QuietHandler, directory=str(root)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/sample.mp4"
+    server.shutdown()
+    server.server_close()
 
 
 @pytest.fixture
@@ -58,19 +83,19 @@ def ydl_opts(tmp_path, hooks):
 
 
 class TestRealDownload:
-    def test_downloads_a_file_and_reports_progress(self, ydl_opts, hooks, tmp_path):
+    def test_downloads_a_file_and_reports_progress(self, ydl_opts, hooks, tmp_path, sample):
         with YoutubeDL(ydl_opts) as ydl:
-            assert ydl.download([SAMPLE]) == 0
+            assert ydl.download([sample]) == 0
 
         assert list(tmp_path.iterdir()), "nothing was downloaded"
         assert any(h["status"] == "finished" for h in hooks["download"])
 
-    def test_the_ffmpeg_postprocessor_reports_progress(self, ydl_opts, hooks, tmp_path):
+    def test_the_ffmpeg_postprocessor_reports_progress(self, ydl_opts, hooks, tmp_path, sample):
         """Extracting audio makes yt-dlp run ffmpeg itself, which is what we patch."""
         ydl_opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3"}]
 
         with YoutubeDL(ydl_opts) as ydl:
-            assert ydl.download([SAMPLE]) == 0
+            assert ydl.download([sample]) == 0
 
         assert list(tmp_path.glob("*.mp3")), "ffmpeg did not produce the audio file"
 

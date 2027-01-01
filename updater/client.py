@@ -56,6 +56,21 @@ def start_velopack() -> None:
         logger.warning(f"Velopack did not start (non-fatal): {e}")
 
 
+def _manager():
+    """Raises when the app was not installed by Velopack: nothing to update then."""
+    import velopack
+
+    return velopack.UpdateManager(os.environ.get(SOURCE_OVERRIDE) or velopack.GithubSource(RELEASES_URL))
+
+
+def installed_by_velopack() -> bool:
+    """False for a portable copy too, which Velopack also updates."""
+    try:
+        return not _manager().get_is_portable()
+    except Exception:
+        return False
+
+
 def _drop_damaged_package(app_id: str, release) -> None:
     """On macOS, delete an already downloaded package that is not what was published.
 
@@ -81,11 +96,7 @@ def download_update() -> str | None:
     Returns its version. Never raises: the app works the same without an update.
     """
     try:
-        import velopack
-
-        source = os.environ.get(SOURCE_OVERRIDE) or velopack.GithubSource(RELEASES_URL)
-        # Raises when the app was not installed by Velopack: nothing to update then.
-        manager = velopack.UpdateManager(source)
+        manager = _manager()
         logger.info(f"Installed version: {manager.get_current_version()}")
         update = manager.check_for_updates()
         if update is None:

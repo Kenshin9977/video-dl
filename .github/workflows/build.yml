@@ -387,6 +387,58 @@ jobs:
           if (-not (Test-Path (Join-Path $data 'kept.txt'))) { Write-Error 'The uninstall deleted user data.'; exit 1 }
           Write-Output 'Installs silently and uninstalls cleanly.'
 
+      # The installer up to 2.5.0 was another one, which Velopack's knows nothing about.
+      # With the real 2.5.0: the new app removes it, keeps the user's data, and keeps its
+      # own shortcuts, which the old uninstaller deletes because they share a name.
+      - name: Prove the new install replaces the old one
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.5.0 --pattern video-dl-windows-setup.exe --dir old
+          $old = Join-Path $env:LOCALAPPDATA 'Programs\video-dl'
+          $new = Join-Path $env:LOCALAPPDATA 'Kenshin9977.video-dl'
+          $kept = (Join-Path $env:LOCALAPPDATA 'video-dl\kept.txt'), (Join-Path $env:APPDATA 'video-dl\kept.txt')
+          foreach ($file in $kept) { New-Item -Force $file -Value 'user data' | Out-Null }
+
+          Start-Process .\old\video-dl-windows-setup.exe -Wait `
+            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=desktopicon'
+          if (-not (Test-Path "$old\video-dl.exe")) { Write-Error 'The old version did not install.'; exit 1 }
+          Start-Process .\release\video-dl-windows-setup.exe -ArgumentList '--silent' -Wait
+
+          function Wait-App([scriptblock]$done) {
+            $app = Start-Process "$new\current\video-dl.exe" -ArgumentList '--debug' -PassThru
+            for ($i = 0; $i -lt 90 -and -not (& $done); $i++) { Start-Sleep 1 }
+            Start-Sleep 3
+            taskkill /T /F /PID $app.Id | Out-Null
+            $global:LASTEXITCODE = 0
+          }
+          $log = Join-Path $HOME '.videodl\logs\videodl.log'
+
+          # A video the user keeps in the old folder: its uninstaller would delete it.
+          Set-Content "$old\holiday.mp4" 'video'
+          Wait-App { (Test-Path $log) -and (Select-String -Quiet 'left alone' $log) }
+          if (-not (Test-Path "$old\holiday.mp4")) { Get-Content $log; Write-Error 'Deleted a file of the user.'; exit 1 }
+          if (-not (Select-String -Quiet 'left alone' $log)) { Get-Content $log; Write-Error 'Never looked at the old install.'; exit 1 }
+          Remove-Item "$old\holiday.mp4"
+
+          Wait-App { Select-String -Quiet 'Previous install removed' $log }
+          Get-Content $log
+          if (Test-Path $old) { Write-Error 'The old version is still there.'; exit 1 }
+          foreach ($file in $kept) { if (-not (Test-Path $file)) { Write-Error "Deleted $file."; exit 1 } }
+          $shell = New-Object -ComObject WScript.Shell
+          foreach ($folder in 'Desktop', 'Programs') {
+            $link = Join-Path ([Environment]::GetFolderPath($folder)) 'video-dl.lnk'
+            if (-not (Test-Path $link)) { Write-Error "No shortcut left in $folder."; exit 1 }
+            $target = $shell.CreateShortcut($link).TargetPath
+            Write-Output "$folder -> $target"
+            if (-not $target.StartsWith($new)) { Write-Error "The shortcut in $folder opens $target."; exit 1 }
+          }
+          Start-Process "$new\Update.exe" -ArgumentList '--uninstall', '--silent' -Wait
+          Start-Sleep 8
+          Write-Output 'The new install replaced the old one.'
+
       # The store edition: same app, plus a marker beside it that turns self-updating
       # off. A store certifies one binary and delivers its own updates, so an app that
       # replaces itself afterwards is running code the store never reviewed.

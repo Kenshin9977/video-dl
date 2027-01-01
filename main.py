@@ -3,6 +3,7 @@ import logging
 import os
 import platform
 import sys
+import threading
 import warnings
 
 from videodl_logger import videodl_logger
@@ -178,6 +179,11 @@ def main():
     from updater.client import update_in_background
 
     update_in_background()
+
+    # In the background: the old uninstaller takes a few seconds.
+    from updater.previous_install import remove_previous_install
+
+    threading.Thread(target=remove_previous_install, name="previous-install", daemon=True).start()
 
     # On macOS, point Flet at the icon-patched bundle before the first window
     # opens. init_paths() below can open the aria2 install progress window, and

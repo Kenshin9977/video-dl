@@ -28,16 +28,17 @@ REPO_URL = "https://github.com/Kenshin9977/video-dl"
 # folder holds ffmpeg and the cookies, and an uninstall deletes the install folder.
 PACK_ID = "Kenshin9977.video-dl"
 
-# sys.platform: (channel, main executable, icon, {what vpk names it: what users download})
+# sys.platform: (channel, runtime, main executable, icon, {what vpk names it: what users download})
 PLATFORMS = {
     "win32": (
         "win",
+        "win-x64",
         "video-dl.exe",
         "icon.ico",
         {"*-Setup.exe": "video-dl-windows-setup.exe", "*-Portable.zip": "video-dl-windows-portable.zip"},
     ),
-    "darwin": ("osx", "video-dl", "icon.icns", {"*-Portable.zip": "video-dl-macos-app.zip"}),
-    "linux": ("linux", "video-dl", "icon.png", {"*.AppImage": "video-dl-linux"}),
+    "darwin": ("osx", "osx-arm64", "video-dl", "icon.icns", {"*-Portable.zip": "video-dl-macos-app.zip"}),
+    "linux": ("linux", "linux-x64", "video-dl", "icon.png", {"*.AppImage": "video-dl-linux"}),
 }
 
 
@@ -76,7 +77,7 @@ def main() -> None:
     )
     args, vpk_options = parser.parse_known_args()
 
-    channel, main_exe, icon, downloads = PLATFORMS[sys.platform]
+    channel, runtime, main_exe, icon, downloads = PLATFORMS[sys.platform]
     with tempfile.TemporaryDirectory() as folder:
         packed = Path(folder)
         if args.delta_from_latest:
@@ -86,7 +87,16 @@ def main() -> None:
             if subprocess.run([*command, "--channel", channel, "--outputDir", packed], check=False).returncode:
                 print("::warning::no previous package to make a small update from")
         command = [args.vpk, "--yes", "--skip-updates", "pack", "--packId", PACK_ID, "--packVersion", __version__]
-        command += ["--packTitle", "video-dl", "--packAuthors", "Kenshin9977", "--channel", channel]
+        command += [
+            "--packTitle",
+            "video-dl",
+            "--packAuthors",
+            "Kenshin9977",
+            "--channel",
+            channel,
+            "--runtime",
+            runtime,
+        ]
         command += ["--packDir", args.app, "--mainExe", main_exe, "--icon", ROOT / icon, "--outputDir", packed]
         if sys.platform == "linux":
             command += ["--categories", "AudioVideo;Network"]

@@ -9,6 +9,7 @@ while the app runs, and the next launch installs it (start_velopack). If that in
 fails, Velopack starts the version that was there and does not try again in that launch.
 """
 
+import hashlib
 import logging
 import os
 import pathlib
@@ -55,6 +56,25 @@ def start_velopack() -> None:
         logger.warning(f"Velopack did not start (non-fatal): {e}")
 
 
+def _drop_damaged_package(app_id: str, release) -> None:
+    """On macOS, delete an already downloaded package that is not what was published.
+
+    Velopack reuses a package it finds on disk without checking it again. When one
+    fails to install it deletes it, except on macOS (1.2.161), where the app would
+    try the same damaged package at every launch and never get the update.
+    """
+    if sys.platform != "darwin":
+        return
+    package = pathlib.Path.home() / "Library/Caches/velopack" / app_id / "packages" / release.FileName
+    if not package.is_file():
+        return
+    with package.open("rb") as f:
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
+    if digest.lower() != release.SHA256.lower():
+        logger.warning(f"Downloaded update is damaged, fetching it again: {package.name}")
+        package.unlink()
+
+
 def download_update() -> str | None:
     """Download the newest version, if there is one, for the next launch to install.
 
@@ -73,6 +93,7 @@ def download_update() -> str | None:
             return None
         version = update.TargetFullRelease.Version
         logger.info(f"Update available: {version}")
+        _drop_damaged_package(manager.get_app_id(), update.TargetFullRelease)
         manager.download_updates(update)
         logger.info(f"Update downloaded: {version}, installed at the next launch")
         return version

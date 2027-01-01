@@ -1,3 +1,4 @@
+import hashlib
 import sys
 from unittest.mock import MagicMock, patch
 
@@ -45,6 +46,34 @@ class TestDownloadUpdate:
 
         velopack.GithubSource.assert_called_once_with(client.RELEASES_URL)
         velopack.UpdateManager.assert_called_once_with(velopack.GithubSource.return_value)
+
+
+class TestDamagedPackage:
+    @pytest.fixture
+    def package(self, tmp_path, monkeypatch):
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        package = tmp_path / "Library/Caches/velopack/video-dl/packages/video-dl-2.6.0-full.nupkg"
+        package.parent.mkdir(parents=True)
+        package.write_bytes(b"app")
+        return package
+
+    def _release(self, package, content):
+        return MagicMock(FileName=package.name, SHA256=hashlib.sha256(content).hexdigest().upper())
+
+    def test_a_damaged_one_is_deleted_on_macos(self, package):
+        with patch("sys.platform", "darwin"):
+            client._drop_damaged_package("video-dl", self._release(package, b"what was published"))
+        assert not package.exists()
+
+    def test_a_good_one_is_kept(self, package):
+        with patch("sys.platform", "darwin"):
+            client._drop_damaged_package("video-dl", self._release(package, b"app"))
+        assert package.exists()
+
+    def test_the_other_systems_are_left_to_velopack(self, package):
+        with patch("sys.platform", "win32"):
+            client._drop_damaged_package("video-dl", self._release(package, b"what was published"))
+        assert package.exists()
 
 
 class TestStartVelopack:

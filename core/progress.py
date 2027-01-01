@@ -36,7 +36,7 @@ def compute_progress(
     if progress_float is not None:
         return progress_float, last_progress_percent
     try:
-        progress_float = downloaded / total  # type: ignore[operator]
+        progress_float = downloaded / total  # ty: ignore[unsupported-operator]
         progress_float = max(0, min(progress_float, 0.99))
         return progress_float, progress_float
     except (ZeroDivisionError, TypeError):

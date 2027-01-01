@@ -102,9 +102,9 @@ def create_ydl(
     ydl_opts["logger"] = _YdlUiLogger(status_cb)
     ffmpeg_path = ff_path.get("ffmpeg", "ffmpeg")
     if ffmpeg_path != "ffmpeg":
-        FFmpegPostProcessor._ffmpeg_location.set(ffmpeg_path)
+        FFmpegPostProcessor._ffmpeg_location.set(ffmpeg_path)  # ty: ignore[invalid-argument-type]
         # Patch FFmpegFD.available so it finds our custom ffmpeg binary
-        FFmpegFD.available = classmethod(lambda cls, path=None: True)
+        FFmpegFD.available = classmethod(lambda cls, path=None: True)  # ty: ignore[invalid-assignment]
     else:
         FFmpegPostProcessor._ffmpeg_location.set(None)
     if runtime.is_android() and ffmpeg_path != "ffmpeg":

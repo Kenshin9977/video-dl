@@ -901,7 +901,7 @@ def get_text(field: GuiField) -> str:
             ),
         },
     }
-    return ui_text[field][_current_language]  # type: ignore[index]
+    return ui_text[field][_current_language]  # ty: ignore[invalid-explicit-return]
 
 
 _available_languages = {

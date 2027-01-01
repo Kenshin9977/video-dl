@@ -8,7 +8,7 @@ for mod in ["sys_vars", "i18n", "i18n.lang"]:
     sys.modules[mod] = MagicMock()
 
 # Provide FF_PATH so the module can import
-sys.modules["sys_vars"].FF_PATH = {"ffmpeg": "ffmpeg", "ffprobe": "ffprobe"}  # type: ignore[attr-defined]
+sys.modules["sys_vars"].FF_PATH = {"ffmpeg": "ffmpeg", "ffprobe": "ffprobe"}  # ty: ignore[missing-attribute]
 
 # Force reimport in case another test mocked the module
 for mod in ["core.exceptions", "core.hwaccel"]:
@@ -21,17 +21,17 @@ from core.exceptions import FFmpegNoValidEncoderFound  # noqa: E402
 from core.hwaccel import ENCODERS as _ENCODERS  # noqa: E402
 from core.hwaccel import _get_available_encoders, fastest_encoder  # noqa: E402
 
-ENCODERS: dict[str, dict[str, Any]] = _ENCODERS  # type: ignore[assignment]
+ENCODERS: dict[str, dict[str, Any]] = _ENCODERS
 
 
 @pytest.fixture(autouse=True)
 def reset_encoder_cache():
     """Reset the global encoder cache before each test."""
-    hwaccel._available_encoders = None  # type: ignore[assignment]
-    hwaccel._working_encoders = {}  # type: ignore[assignment]
+    hwaccel._available_encoders = None
+    hwaccel._working_encoders = {}
     yield
-    hwaccel._available_encoders = None  # type: ignore[assignment]
-    hwaccel._working_encoders = {}  # type: ignore[assignment]
+    hwaccel._available_encoders = None
+    hwaccel._working_encoders = {}
 
 
 SAMPLE_FFMPEG_OUTPUT = """\

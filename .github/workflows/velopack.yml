@@ -55,7 +55,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb libgtk-3-0 libmpv1 libfuse2 \
-            libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libsecret-1-0
+            libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libsecret-1-0 \
+            libgles2 libegl1 libgl1-mesa-dri ffmpeg aria2
+
+      # Without it the app opens on a page asking for it instead of its window.
+      - name: Install ffmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg aria2
 
       - name: Generate macOS icon
         if: runner.os == 'macOS'

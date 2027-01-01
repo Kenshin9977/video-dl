@@ -7,6 +7,7 @@ Packs the built app twice, installs the older package, and opens the real window
   2. the next launch is the new version, and opens
   3. a feed with a damaged package leaves the app opening
   4. so does a downloaded package damaged before it is installed
+  5. which is then downloaded again, and installed
 
 3 and 4 are the ones that matter most. An update that is missed can be sent again; an
 app that no longer opens cannot be reached, which is what tufup did to 2.4.4.
@@ -151,10 +152,11 @@ class Proof:
             raise SystemExit(f"no downloaded package to damage among {self.packages()}")
         for package in waiting:
             self.damage(package)
-        self.launch(exe, "Installed version: 90.0.2", OPENED)
-        # Not a fluke of the restart: the launch after that opens as well.
-        self.launch(exe, "Installed version: 90.0.2", OPENED)
+        self.launch(exe, "Installed version: 90.0.2", "Update downloaded: 90.0.3", OPENED)
         print("PASS 4: a damaged download left the app opening", flush=True)
+
+        self.launch(exe, "Installed version: 90.0.3", "No update available", OPENED)
+        print("PASS 5: it downloaded the update again, and installed it", flush=True)
 
     @staticmethod
     def damage(package: Path) -> None:

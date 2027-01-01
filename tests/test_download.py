@@ -500,7 +500,7 @@ class TestDownloadTrace:
                 )
             return {"_type": "video", "ext": "mp4"}
 
-        ydl.extract_info = extract_info
+        ydl.extract_info = extract_info  # ty: ignore[invalid-assignment]
         cancel = MagicMock()
         cancel.is_cancelled.return_value = False
         config = _make_config()

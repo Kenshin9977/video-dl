@@ -9,7 +9,7 @@ import sys
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 import flet as ft
@@ -439,7 +439,7 @@ class VideodlApp:
         # need. Now it opens from a discreet button next to «Login from», and next to
         # any error a login would fix.
         self._cookies_file_picker = FilePicker()
-        self._cookies_file_picker.on_result = self._on_cookies_file_picked  # type: ignore[attr-defined]
+        self._cookies_file_picker.on_result = self._on_cookies_file_picked
         self.page.services.append(self._cookies_file_picker)
         self._login_help_intro = Text(gt(GF.login_help_intro), size=12)
         self._chrome_cookies_info = Text(
@@ -1335,6 +1335,7 @@ class VideodlApp:
         from yt_dlp import YoutubeDL
 
         want_playlist = self.playlist.value
+        opts: dict[str, Any]
         try:
             if want_playlist:
                 # Playlist: use extract_flat to get title/duration without resolving every video
@@ -2610,7 +2611,7 @@ def _patch_flet_macos_bundle():
     import plistlib
     import shutil
 
-    import flet_desktop
+    import flet_desktop.version
 
     version = flet_desktop.version.version
     view_dir = Path.home() / ".flet" / "client" / "video-dl-view"

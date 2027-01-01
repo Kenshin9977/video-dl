@@ -20,7 +20,7 @@ jobs:
       - run: uv sync --locked --extra dev
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy .
+      - run: uv run ty check
 
   # A broken renovate.json does not fail loudly: Renovate opens an issue and then
   # stops opening pull requests, so dependency updates just quietly stop happening.

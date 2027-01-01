@@ -88,8 +88,8 @@ def ffmpeg_time_to_seconds(value: str) -> float:
 def to_int(value: str | None) -> int:
     """ffmpeg writes `N/A` rather than a number whenever it has nothing to report yet."""
     try:
-        return int(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+        return int(value or "")
+    except ValueError:
         return 0
 
 
@@ -101,8 +101,8 @@ def microseconds_to_seconds(value: str | None) -> int:
     integer took the whole download down with a ValueError.
     """
     try:
-        return int(value) // 1_000_000  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+        return int(value or "") // 1_000_000
+    except ValueError:
         return 0
 
 

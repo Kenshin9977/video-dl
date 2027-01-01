@@ -65,15 +65,15 @@ class DesktopPaths:
 
         key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders"
         downloads_guid = "{374DE290-123F-4565-9164-39C4925E467B}"
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as sub_key:  # type: ignore[attr-defined]
-            location = winreg.QueryValueEx(sub_key, downloads_guid)[0]  # type: ignore[attr-defined]
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as sub_key:
+            location = winreg.QueryValueEx(sub_key, downloads_guid)[0]
         return location
 
     def open_folder(self, path: str) -> None:
         if PLATFORM == "Darwin":
             subprocess.Popen(["open", path])
         elif PLATFORM == "Windows":
-            os.startfile(path)  # type: ignore[attr-defined]
+            os.startfile(path)
         else:
             subprocess.Popen(["xdg-open", path])
 

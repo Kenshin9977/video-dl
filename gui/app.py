@@ -7,7 +7,6 @@ import os
 import subprocess
 import sys
 import threading
-from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -50,7 +49,7 @@ import runtime
 import sys_vars
 from core.config_types import DownloadedFile
 from core.download import create_ydl, download
-from core.error_report import ErrorReport, build_error_report
+from core.error_report import ErrorReport, build_cookie_error_report, build_error_report
 from core.progress import compute_progress, parse_quantity, parse_speed, timecodes_are_valid
 from core.size_estimate import estimate_size, format_size
 from core.update_check import LATEST_APK_URL, newer_release
@@ -2464,7 +2463,7 @@ class VideodlApp:
                 report = build_error_report(e, browser)
                 if cookie_error and report.needs_login:
                     # The login was needed after all: say why it was not there.
-                    report = replace(build_error_report(cookie_error, browser), should_break=False, needs_login=True)
+                    report = build_cookie_error_report(cookie_error, browser)
                 logger.error(report.short_message)
                 self._show_error(report)
                 last_report = report

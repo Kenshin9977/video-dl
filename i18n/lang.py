@@ -82,6 +82,8 @@ class GuiField(enum.Enum):
     unsupported_url = enum.auto()
     no_encoder = enum.auto()
     error_chrome_cookies_locked = enum.auto()
+    error_cookies_unreadable = enum.auto()
+    error_unexpected = enum.auto()
     error_chrome_dpapi = enum.auto()
     error_login_required = enum.auto()
     error_login_required_android = enum.auto()
@@ -752,6 +754,28 @@ def get_text(field: GuiField) -> str:
             Language.german: (
                 "{browser} verschlüsselt seine Cookies, sie können nicht gelesen werden. "
                 "Stellen Sie «Anmeldung von» auf Firefox, oder auf Keine, wenn kein Konto nötig ist."
+            ),
+        },
+        GuiField.error_cookies_unreadable: {
+            Language.english: (
+                "This video needs an account, but the cookies of {browser} could not be read. "
+                "Set «Login from» to Firefox, or open «Login help»."
+            ),
+            Language.french: (
+                "Cette vidéo demande un compte, mais les cookies de {browser} n'ont pas pu être lus. "
+                "Réglez «Connexion depuis» sur Firefox, ou ouvrez «Aide à la connexion»."
+            ),
+            Language.german: (
+                "Dieses Video erfordert ein Konto, aber die Cookies von {browser} konnten nicht gelesen werden. "
+                "Stellen Sie «Anmeldung von» auf Firefox, oder öffnen Sie «Anmeldehilfe»."
+            ),
+        },
+        GuiField.error_unexpected: {
+            Language.english: "Something unexpected went wrong. Try again; if it keeps happening, open the details.",
+            Language.french: "Un problème inattendu est survenu. Réessayez ; si ça se répète, ouvrez les détails.",
+            Language.german: (
+                "Ein unerwartetes Problem ist aufgetreten. Versuchen Sie es erneut; "
+                "wenn es wieder passiert, öffnen Sie die Details."
             ),
         },
         GuiField.error_login_required: {

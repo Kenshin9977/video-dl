@@ -19,7 +19,8 @@ import threading
 logger = logging.getLogger("videodl")
 
 RELEASES_URL = "https://github.com/Kenshin9977/video-dl"
-# A folder or URL to update from instead, for tools/prove_update.py.
+# A folder or URL to update from instead, for tools/prove_update.py, or "prerelease" for
+# the GitHub pre-releases, which are how to try an update without offering it to anyone.
 SOURCE_OVERRIDE = "VIDEO_DL_UPDATE_SOURCE"
 
 FROZEN = getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS")
@@ -60,7 +61,10 @@ def _manager():
     """Raises when the app was not installed by Velopack: nothing to update then."""
     import velopack
 
-    return velopack.UpdateManager(os.environ.get(SOURCE_OVERRIDE) or velopack.GithubSource(RELEASES_URL))
+    source = os.environ.get(SOURCE_OVERRIDE)
+    if source == "prerelease":
+        source = velopack.GithubSource(RELEASES_URL, None, True)
+    return velopack.UpdateManager(source or velopack.GithubSource(RELEASES_URL))
 
 
 def installed_by_velopack() -> bool:

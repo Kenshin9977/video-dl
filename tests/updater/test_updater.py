@@ -47,6 +47,11 @@ class TestDownloadUpdate:
         velopack.GithubSource.assert_called_once_with(client.RELEASES_URL)
         velopack.UpdateManager.assert_called_once_with(velopack.GithubSource.return_value)
 
+    def test_pre_releases_only_when_asked(self, velopack, monkeypatch):
+        monkeypatch.setenv(client.SOURCE_OVERRIDE, "prerelease")
+        client.download_update()
+        velopack.GithubSource.assert_called_once_with(client.RELEASES_URL, None, True)
+
 
 class TestDamagedPackage:
     @pytest.fixture

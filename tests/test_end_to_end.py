@@ -39,7 +39,7 @@ pytestmark = [
 
 
 class _QuietHandler(SimpleHTTPRequestHandler):
-    def log_message(self, *_args):
+    def log_message(self, format, *args):
         pass
 
 
@@ -49,7 +49,7 @@ def sample(tmp_path_factory):
     root = tmp_path_factory.mktemp("media")
     subprocess.run(
         [
-            shutil.which("ffmpeg"), "-loglevel", "error", "-y",
+            str(shutil.which("ffmpeg")), "-loglevel", "error", "-y",
             "-f", "lavfi", "-i", "testsrc=duration=60:size=320x240:rate=25",
             "-f", "lavfi", "-i", "sine=frequency=440:duration=60",
             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",

@@ -33,7 +33,7 @@ logger = logging.getLogger("videodl")
 _API_CACHE = r"window\.cur\s*=\s*Object\.assign\(window\.cur\s*\|\|\s*\{\}\s*,"
 
 
-class VKIE(UpstreamVKIE):  # type: ignore[misc, valid-type]
+class VKIE(UpstreamVKIE):
     def _real_extract(self, url):
         match = self._match_valid_url(url)
 

@@ -327,7 +327,7 @@ class TestAgainstRealAria2c:
         (served / "clip.mp4").write_bytes(payload)
 
         class Quiet(SimpleHTTPRequestHandler):
-            def log_message(self, *args):
+            def log_message(self, format, *args):
                 pass
 
         httpd = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(served)))

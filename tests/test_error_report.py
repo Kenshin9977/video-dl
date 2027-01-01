@@ -91,7 +91,7 @@ class TestBuildErrorReport:
         report = build_error_report(DownloadCancelled())
         assert isinstance(report, ErrorReport)
         try:
-            report.color = "green"  # type: ignore[misc]
+            report.color = "green"  # ty: ignore[invalid-assignment]
             raise AssertionError("should have raised")
         except AttributeError:
             pass

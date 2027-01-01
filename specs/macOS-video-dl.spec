@@ -40,7 +40,7 @@ a = Analysis(
     runtime_hooks=[],
     excludes=[
         'boto3', 'botocore', 's3transfer', 'jmespath',
-        'pytest', 'pytest_cov', '_pytest', 'coverage', 'mypy', 'ruff',
+        'pytest', 'pytest_cov', '_pytest', 'coverage', 'ty', 'ruff',
         'tkinter', '_tkinter', 'unittest', 'doctest', 'pdb',
         'xmlrpc', 'ftplib', 'imaplib', 'smtplib', 'nntplib',
         'telnetlib', 'cgi', 'cgitb',

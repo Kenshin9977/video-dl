@@ -162,7 +162,7 @@ def fastest_encoder(target_vcodec: str) -> tuple[str, list[str]]:
     """
     available = _get_available_encoders()
     skip_platforms = {"Raspberry"} if runtime.is_android() else set()
-    for platform_name, (vcodec, quality_options) in ENCODERS[target_vcodec].items():  # type: ignore[attr-defined]
+    for platform_name, (vcodec, quality_options) in ENCODERS[target_vcodec].items():
         if not vcodec:
             continue
         if platform_name in skip_platforms:

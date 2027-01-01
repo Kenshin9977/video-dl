@@ -88,7 +88,7 @@ def install() -> bool:
             for follower in context.followers:
                 follower.join(timeout=_FOLLOWER_TIMEOUT)
 
-    class _ProgressPopen(popen_class):  # type: ignore[misc, valid-type]
+    class _ProgressPopen(popen_class):
         """Stands in for yt-dlp's Popen inside the external downloader module.
 
         Only adds `-progress`, and only while an FFmpegFD download is in flight on
@@ -110,7 +110,7 @@ def install() -> bool:
                 follower.start()
 
     fd_class._call_downloader = _call_downloader
-    external_fd.Popen = _ProgressPopen
+    external_fd.Popen = _ProgressPopen  # ty: ignore[invalid-assignment]
     _ORIGINAL_POPEN = popen_class
     _installed = True
     logger.debug("ffmpeg download progress installed")

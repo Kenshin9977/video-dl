@@ -81,7 +81,7 @@ def install() -> bool:
         finally:
             _current.context = None
 
-    class _ProgressPopen(popen_class):  # type: ignore[misc, valid-type]
+    class _ProgressPopen(popen_class):
         """Stands in for yt-dlp's Popen inside the ffmpeg postprocessor module.
 
         Only `run` is overridden, and only when a real_run_ffmpeg call is in
@@ -97,7 +97,7 @@ def install() -> bool:
             return _run_with_progress(context, list(args), kwargs.get("stdin"), kwargs.get("env"))
 
     pp_class.real_run_ffmpeg = real_run_ffmpeg
-    ffmpeg_pp.Popen = _ProgressPopen
+    ffmpeg_pp.Popen = _ProgressPopen  # ty: ignore[invalid-assignment]
     _ORIGINAL_POPEN = popen_class
     _installed = True
     logger.debug("ffmpeg postprocessing progress installed")

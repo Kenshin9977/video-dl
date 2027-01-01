@@ -313,8 +313,8 @@ def _detect_browser_windows() -> str | None:
         r"Software\Microsoft\Windows\Shell\Associations"
         r"\UrlAssociations\http\UserChoice"
     )
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:  # type: ignore[attr-defined]
-        prog_id = winreg.QueryValueEx(key, "ProgId")[0]  # type: ignore[attr-defined]
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+        prog_id = winreg.QueryValueEx(key, "ProgId")[0]
     return _PROGID_TO_BROWSER.get(prog_id.lower())
 
 
@@ -340,6 +340,6 @@ def get_default_download_path() -> str:
 
     key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders"
     downloads_guid = "{374DE290-123F-4565-9164-39C4925E467B}"
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as sub_key:  # type: ignore[attr-defined]
-        location = winreg.QueryValueEx(sub_key, downloads_guid)[0]  # type: ignore[attr-defined]
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as sub_key:
+        location = winreg.QueryValueEx(sub_key, downloads_guid)[0]
     return location

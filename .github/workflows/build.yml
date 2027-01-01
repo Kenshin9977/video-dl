@@ -602,7 +602,7 @@ jobs:
             --skip-flutter-doctor \
             --split-per-abi \
             --android-legacy-packaging \
-            --exclude .venv venv dist .git .mypy_cache .ruff_cache .pytest_cache \
+            --exclude .venv venv dist .git .ruff_cache .pytest_cache \
               __pycache__ .coverage "*.log" "*.egg-info" tests docs \
               htmlcov .tox build Makefile "*.icns" "*.ico" "*.spec" \
               check_results.txt test_outdir android_libs extensions \

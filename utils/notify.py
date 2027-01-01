@@ -35,14 +35,14 @@ def _register_windows_app_id() -> str:
     try:
         import winreg
 
-        with winreg.CreateKey(  # type: ignore[attr-defined]
-            winreg.HKEY_CURRENT_USER,  # type: ignore[attr-defined]
+        with winreg.CreateKey(
+            winreg.HKEY_CURRENT_USER,
             rf"Software\Classes\AppUserModelId\{WINDOWS_APP_ID}",
         ) as key:
-            winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, APP_NAME)  # type: ignore[attr-defined]
+            winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, APP_NAME)
             icon = _icon_path()
             if icon:
-                winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, icon)  # type: ignore[attr-defined]
+                winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, icon)
         return WINDOWS_APP_ID
     except OSError as e:
         logger.info("Could not register the notification identity: %s", e)

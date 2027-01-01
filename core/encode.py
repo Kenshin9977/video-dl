@@ -87,7 +87,7 @@ def post_process_dl(
 
         ff_path = FF_PATH
 
-    probe_data = ffprobe(full_name, cmd=ff_path.get("ffprobe"))  # type: ignore[arg-type]
+    probe_data = ffprobe(full_name, cmd=ff_path.get("ffprobe", "ffprobe"))
     file_infos = probe_data["streams"]
     duration = int(float(probe_data["format"]["duration"]))
     acodec, vcodec = "na", "na"

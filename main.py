@@ -20,7 +20,7 @@ def _patch_mac_ver() -> None:
 
     The replacement swallows arguments because the real mac_ver() takes three
     optional ones. Nothing here passes any, but a stdlib signature is not ours to
-    narrow, and dropping the *_ makes mypy right for the wrong reason.
+    narrow, and dropping the *_ makes the type checker right for the wrong reason.
     """
     if sys.platform != "darwin" or platform.mac_ver()[0]:
         return
@@ -33,7 +33,7 @@ def _patch_mac_ver() -> None:
     except Exception:
         return
     if version:
-        platform.mac_ver = lambda *_: (version, ("", "", ""), platform.machine())
+        platform.mac_ver = lambda *_: (version, ("", "", ""), platform.machine())  # ty: ignore[invalid-assignment]
 
 
 def _silence_windows_loader_dialogs() -> None:
@@ -80,7 +80,7 @@ def _use_the_bundled_flet_client() -> None:
     bundled = glob.glob(os.path.join(flet_desktop.get_package_bin_dir(), "flet-linux-*.tar.gz"))
     if len(bundled) == 1:
         name = os.path.basename(bundled[0])
-        flet_desktop.get_artifact_filename = lambda: name
+        flet_desktop.get_artifact_filename = lambda: name  # ty: ignore[invalid-assignment]
 
 
 _use_the_bundled_flet_client()

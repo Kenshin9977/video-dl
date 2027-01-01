@@ -91,7 +91,7 @@ class TestPreviewDebounce:
         fake = SimpleNamespace(_preview_timer=None, _fetch_video_preview=lambda url: (fetched.append(url), done.set()))
 
         for url in ("https://a", "https://ab", "https://abc"):
-            VideodlApp._schedule_preview(fake, url)
+            VideodlApp._schedule_preview(fake, url)  # ty: ignore[invalid-argument-type]
         assert done.wait(2)
         time.sleep(0.1)  # room for a stray second fetch to show up
 

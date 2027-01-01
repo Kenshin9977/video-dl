@@ -41,13 +41,13 @@ desktop = [
 ]
 dev = [
     "flet-desktop==1.1.4",
-    "mypy",
     "Pillow",
     "pyinstaller",
     "pytest",
     "pytest-cov",
     "ruff",
     "tufup>=0.10",
+    "ty",
 ]
 # `flet test` and the tests in tests_ui/. flet.testing imports numpy, Pillow and
 # scikit-image at module level for its screenshot comparison, used or not.
@@ -96,14 +96,15 @@ known-first-party = ["core", "gui", "i18n", "runtime", "updater", "utils", "tool
 [tool.ruff.format]
 quote-style = "double"
 
-[tool.mypy]
-python_version = "3.12"
-warn_unused_configs = true
-warn_return_any = true
-check_untyped_defs = true
-ignore_missing_imports = true
-exclude = ["build", "dist", "venv", "\\.venv"]
-disable_error_code = ["no-any-return", "var-annotated"]
+[tool.ty.environment]
+python-version = "3.12"
+# The app ships on every OS: check the Windows and macOS paths too, wherever this runs.
+python-platform = "all"
+
+[tool.ty.rules]
+# Optional packages (the uitest extra, the Android extension) are not installed
+# everywhere the check runs.
+import-not-found = "ignore"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

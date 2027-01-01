@@ -705,102 +705,18 @@ jobs:
 
   # Everything up to here builds and verifies. Everything from here publishes, and
   # publishing only ever makes sense for a tag: the version is read out of the ref
-  # (`${GITHUB_REF_NAME#v}`), and the tufup channel's version counters only go up.
+  # (`${GITHUB_REF_NAME#v}`).
   # A workflow_dispatch on a branch used to walk straight into the release job and
   # publish "master". Now it stops here, which also makes a dispatch on a branch the
   # way to dry-run a build. auto-release dispatches on the tag ref, so it is unaffected.
-  sign:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          enable-cache: true
-
-      - name: Install dependencies
-        run: uv sync --locked --extra dev
-
-      - uses: actions/download-artifact@v8
-        with:
-          path: artifacts
-          merge-multiple: true
-
-      - name: Restore signing keys
-        run: |
-          mkdir -p keystore
-          echo "${{ secrets.TUFUP_PRIVATE_KEY }}" | base64 -d > keystore/video_dl_key
-          chmod 600 keystore/video_dl_key
-          echo "${{ secrets.TUFUP_PUBLIC_KEY }}" | base64 -d > keystore/video_dl_key.pub
-          echo "${{ secrets.TUFUP_CONFIG }}" | base64 -d > .tufup-repo-config
-
-      # The tufup repository is the state of the update channel: its snapshot and
-      # timestamp version numbers only ever go up, and a client rejects metadata
-      # that goes backwards. Restoring a fresh repo instead of the real one would
-      # reset those counters to 1 and permanently brick auto-update for everyone
-      # already installed. So a failed restore fails the release. Bootstrapping an
-      # empty channel is a deliberate act: set the TUFUP_BOOTSTRAP repository
-      # variable to 1 for that one run.
-      - name: Restore tufup repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TUFUP_REPO_ARCHIVE: ${{ secrets.TUFUP_REPO_ARCHIVE }}
-          TUFUP_BOOTSTRAP: ${{ vars.TUFUP_BOOTSTRAP }}
-        run: |
-          set -euo pipefail
-          if gh release download --repo "$GITHUB_REPOSITORY" --pattern "tufup-repo.tar.gz" --dir /tmp; then
-            tar -xzf /tmp/tufup-repo.tar.gz
-            echo "Restored the tufup repo from the previous release"
-          elif [ -n "${TUFUP_REPO_ARCHIVE:-}" ]; then
-            echo "$TUFUP_REPO_ARCHIVE" | base64 -d | tar -xzf -
-            echo "Restored the tufup repo from the TUFUP_REPO_ARCHIVE secret"
-          elif [ "${TUFUP_BOOTSTRAP:-}" = "1" ]; then
-            mkdir -p repository/metadata repository/targets
-            cp root.json repository/metadata/root.json
-            echo "Bootstrapped a fresh tufup repo (TUFUP_BOOTSTRAP=1)"
-          else
-            echo "::error::Could not restore the tufup repository from the previous release."
-            echo "::error::Publishing now would reset TUF metadata versions and break auto-update"
-            echo "::error::for every installed client. Fix the restore, or set the TUFUP_BOOTSTRAP"
-            echo "::error::repository variable to 1 if you really mean to start a fresh channel."
-            exit 1
-          fi
-          test -f repository/metadata/root.json
-
-      - name: Extract version from tag
-        id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-
-      - name: Sign all platform artifacts
-        run: |
-          uv run python -m tools.ci_sign \
-            --version "${{ steps.version.outputs.version }}" \
-            --artifacts-dir artifacts \
-            --keys-dir keystore \
-            --repo-dir repository
-
-      - name: Prune old targets from tufup repo
-        run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          find repository/targets -name '*.tar.gz' ! -name "*-${VERSION}.tar.gz" -delete
-          echo "Remaining targets:" && ls -lh repository/targets/
-
-      - name: Package signed files
-        run: |
-          mkdir -p signed
-          cp repository/metadata/*.json signed/
-          cp repository/targets/*-${{ steps.version.outputs.version }}.tar.gz signed/ 2>/dev/null || true
-          tar -czf signed/tufup-repo.tar.gz -C . repository/
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: tufup-signed
-          path: signed/
-
+  #
+  # No tufup metadata is published any more, and timestamp.json must not come back
+  # while 2.5.0 and older are installed. Their updater unpacks video-dl-windows.exe
+  # beside the video-dl.exe the installer put down, then exits: the same old version
+  # starts again, finds the same update and exits again, with no window. Without
+  # timestamp.json they see no update and open normally.
   release:
-    needs: [build, android, sign]
+    needs: [build, android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
 
@@ -824,13 +740,11 @@ jobs:
       - name: Organize release assets
         run: |
           set -euo pipefail
-          mkdir -p binaries tufup
+          mkdir -p binaries
           for binary in video-dl-windows.exe video-dl-windows-setup.exe video-dl-windows-store-setup.exe video-dl-linux video-dl-macos.dmg video-dl-arm64-v8a.apk; do
             mv "artifacts/$binary" binaries/
           done
-          mv artifacts/* tufup/
           echo "=== Binaries ===" && ls -la binaries/
-          echo "=== Tufup ===" && ls -la tufup/
 
       # Hashed from the exact bytes about to be uploaded, rather than downstream
       # from a re-download that could differ. Both package managers pin on these.
@@ -862,7 +776,6 @@ jobs:
         with:
           files: |
             binaries/*
-            tufup/*
           body: |
             ## Download
 
@@ -872,17 +785,11 @@ jobs:
 
             On Windows the installer creates Start Menu and desktop shortcuts. The [portable exe](https://github.com/Kenshin9977/video-dl/releases/download/${{ github.ref_name }}/video-dl-windows.exe) is also available for those who prefer it.
 
-            <details>
-            <summary>Auto-update files (internal)</summary>
-
-            The remaining files in this release are used by the built-in auto-updater (tufup). You can safely ignore them.
-            </details>
-
   # A failed release is silent: auto-release already pushed the tag, so nothing
   # retries and nothing turns red where anyone looks. v2.3.10 sat unreleased for 17
   # days behind one connection reset. Say so where it will be seen.
   report:
-    needs: [build, android, sign, release]
+    needs: [build, android, release]
     if: failure() && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

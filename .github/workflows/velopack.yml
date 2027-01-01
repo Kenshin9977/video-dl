@@ -1,0 +1,85 @@
+# Prototype: packs the desktop app with Velopack and proves it updates itself, on the
+# three desktop OSes. Publishes nothing and signs nothing.
+name: Velopack
+
+on:
+  push:
+    branches: [feat/velopack]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            spec: specs/Windows-video-dl.spec
+            app: dist/video-dl
+          - os: ubuntu-22.04
+            spec: specs/Linux-video-dl.spec
+            app: dist/video-dl
+          - os: macos-latest
+            spec: specs/macOS-video-dl.spec
+            app: dist/video-dl.app
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Install dependencies
+        run: |
+          uv sync --locked --extra dev
+          dotnet tool install vpk --tool-path vpk-tool --version 1.2.161
+
+      # What the Flet window needs to open, and FUSE for the AppImage.
+      - name: Install the Linux desktop libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libgtk-3-0 libmpv1 libfuse2 \
+            libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libsecret-1-0
+
+      - name: Generate macOS icon
+        if: runner.os == 'macOS'
+        run: |
+          mkdir icon.iconset
+          for s in 16 32 128 256 512; do sips -z $s $s icon.png --out "icon.iconset/icon_${s}x${s}.png" >/dev/null; done
+          iconutil -c icns icon.iconset -o icon.icns
+
+      - name: Build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run pyinstaller --noconfirm ${{ matrix.spec }}
+
+      - name: Prove the app updates itself
+        shell: bash
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          run=""
+          [ "$RUNNER_OS" = Linux ] && run="xvfb-run -a"
+          $run uv run --with psutil python tools/prove_update.py \
+            --app "${{ matrix.app }}" --vpk "$PWD/vpk-tool/vpk" --work "$RUNNER_TEMP/prove"
+
+      - name: List what a release would hold
+        if: always()
+        shell: bash
+        run: ls -la "$RUNNER_TEMP/prove/feed"

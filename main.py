@@ -109,7 +109,7 @@ def selftest() -> None:
     import plistlib  # noqa: F401
 
     import flet  # noqa: F401
-    import tufup  # noqa: F401
+    import velopack  # noqa: F401
     from yt_dlp.dependencies import available_dependencies
     from yt_dlp.version import __version__ as yt_dlp_version
 
@@ -117,7 +117,7 @@ def selftest() -> None:
     from core.download import download  # noqa: F401
     from gui.app import videodl_gui  # noqa: F401
     from sys_vars import init_paths  # noqa: F401
-    from updater.client import check_for_updates  # noqa: F401
+    from updater.client import start_velopack  # noqa: F401
 
     missing = _REQUIRED_YT_DLP_DEPS - set(available_dependencies)
     if missing:
@@ -156,6 +156,11 @@ def selftest() -> None:
 
 
 def main():
+    # Before argparse: on Windows the installer launches the app with arguments of its own.
+    from updater.client import start_velopack
+
+    start_velopack()
+
     parser = argparse.ArgumentParser(description="video-dl")
     parser.add_argument("--debug", action="store_true", help="Enable debug logs for video-dl only")
     parser.add_argument(
@@ -170,30 +175,28 @@ def main():
 
     videodl_logger(debug=args.debug or args.verbose, verbose=args.verbose)
     logger = logging.getLogger("videodl")
-    logger.debug("Checking for updates")
+    from updater.client import update_in_background
 
-    from updater.client import check_for_updates
+    update_in_background()
 
-    app_has_been_updated = check_for_updates()
-    if not app_has_been_updated:
-        # On macOS, point Flet at the icon-patched bundle before the first window
-        # opens. init_paths() below can open the aria2 install progress window, and
-        # without this it would carry Flet's default icon instead of video-dl's.
-        # Idempotent: videodl_gui() calls it again and it returns early.
-        if sys.platform == "darwin":
-            from gui.app import _patch_flet_macos_bundle
+    # On macOS, point Flet at the icon-patched bundle before the first window
+    # opens. init_paths() below can open the aria2 install progress window, and
+    # without this it would carry Flet's default icon instead of video-dl's.
+    # Idempotent: videodl_gui() calls it again and it returns early.
+    if sys.platform == "darwin":
+        from gui.app import _patch_flet_macos_bundle
 
-            _patch_flet_macos_bundle()
+        _patch_flet_macos_bundle()
 
-        logger.debug("Initializing binary paths")
-        from sys_vars import init_paths
+    logger.debug("Initializing binary paths")
+    from sys_vars import init_paths
 
-        init_paths()
+    init_paths()
 
-        logger.debug("GUI startup")
-        from gui.app import videodl_gui
+    logger.debug("GUI startup")
+    from gui.app import videodl_gui
 
-        videodl_gui()
+    videodl_gui()
 
 
 if __name__ == "__main__":

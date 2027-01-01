@@ -84,7 +84,7 @@ jobs:
       - run: uv run pytest --cov=core --cov=gui --cov=i18n --cov=utils --cov-report=term-missing
 
   # The gate that lets a yt-dlp bump merge unattended. Everything else in the suite
-  # mocks the network; this downloads a real file and makes yt-dlp run a real ffmpeg,
+  # mocks the network; this downloads a real file, from localhost, and makes yt-dlp run a real ffmpeg,
   # so it proves the proposed version still works with our two runtime patches.
   #
   # There is deliberately no YouTube check here. It was tried: YouTube answers a

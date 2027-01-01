@@ -71,6 +71,9 @@ def main():
             app_name=platform_app_name,
             version=args.version,
         )
+        if archive_meta is None or repo.roles is None:
+            logger.error(f"Could not register {platform_app_name} v{args.version}")
+            sys.exit(1)
         repo.roles.add_or_update_target(local_path=archive_meta.path)
         logger.info(f"Registered {platform_app_name} v{args.version}")
 

@@ -15,10 +15,10 @@ import pathlib
 import shutil
 
 from tufup.repo import (
-    DEFAULT_KEY_MAP,
     DEFAULT_KEYS_DIR_NAME,
     DEFAULT_REPO_DIR_NAME,
     Repository,
+    RolesDict,
 )
 
 from utils.sys_utils import APP_NAME, APP_VERSION
@@ -32,10 +32,10 @@ REPO_DIR = PROJECT_DIR / DEFAULT_REPO_DIR_NAME
 
 # Single key for all roles (acceptable for a small project)
 KEY_NAME = "video_dl_key"
-KEY_MAP = {role_name: [KEY_NAME] for role_name in DEFAULT_KEY_MAP}
+KEY_MAP = RolesDict(root=[KEY_NAME], targets=[KEY_NAME], snapshot=[KEY_NAME], timestamp=[KEY_NAME])
 ENCRYPTED_KEYS = []
-THRESHOLDS = dict(root=1, targets=1, snapshot=1, timestamp=1)
-EXPIRATION_DAYS = dict(root=365, targets=7, snapshot=7, timestamp=1)
+THRESHOLDS = RolesDict(root=1, targets=1, snapshot=1, timestamp=1)
+EXPIRATION_DAYS = RolesDict(root=365, targets=7, snapshot=7, timestamp=1)
 
 
 if __name__ == "__main__":

@@ -230,7 +230,7 @@ jobs:
             sign_tree "$work"
             FLET_APP=$(find "$work" -maxdepth 2 -name 'Flet.app' | head -1)
             codesign --force --options runtime --timestamp \
-              --entitlements specs/macos-entitlements.plist --sign "$IDENTITY" "$FLET_APP"
+              --entitlements specs/macos.entitlements --sign "$IDENTITY" "$FLET_APP"
             tar -czf "$FLET_TGZ" -C "$work" $(ls "$work")
           fi
 
@@ -238,7 +238,7 @@ jobs:
           # nor accept them.
           sign_tree "$APP"
           codesign --force --options runtime --timestamp \
-            --entitlements specs/macos-entitlements.plist \
+            --entitlements specs/macos.entitlements \
             --sign "$IDENTITY" "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           echo "MACOS_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
@@ -284,7 +284,7 @@ jobs:
           fi
           if [ -n "${MACOS_IDENTITY:-}" ]; then
             options+=(--signAppIdentity "$MACOS_IDENTITY" --signDisableDeep)
-            options+=(--signEntitlements specs/macos-entitlements.plist)
+            options+=(--signEntitlements specs/macos.entitlements)
             options+=(--keychain "$RUNNER_TEMP/signing.keychain-db")
           fi
           # The odd expansion is for macOS, whose bash 3.2 calls an empty array unbound.

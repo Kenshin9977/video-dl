@@ -77,6 +77,13 @@ class TestBuildErrorReport:
         assert report.has_detail is True
         assert "Chrome" in report.short_message
 
+    def test_cookie_errors_name_the_browser_in_use(self):
+        """yt-dlp says "Chrome" whatever the Chromium browser."""
+        for message in ("Could not copy Chrome cookie database", "Failed to decrypt with DPAPI"):
+            short = build_error_report(RuntimeError(message), "Brave").short_message
+            assert "Brave" in short
+            assert "Chrome" not in short
+
     def test_unable_to_extract(self):
         try:
             raise RuntimeError("ERROR: [SomeSite] abc123: Unable to extract title")

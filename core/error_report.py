@@ -14,6 +14,7 @@ from core.exceptions import (
 from i18n.lang import GuiField as GF
 from i18n.lang import get_text as gt
 
+# yt-dlp says "Chrome" here for every Chromium browser (Brave, Edge, Opera...).
 _CHROME_COOKIE_LOCKED = "Could not copy Chrome cookie database"
 _CHROME_DPAPI_FAILED = "Failed to decrypt with DPAPI"
 _UNABLE_TO_EXTRACT = "Unable to extract"
@@ -44,8 +45,11 @@ class ErrorReport:
     needs_login: bool = False
 
 
-def build_error_report(exc: BaseException) -> ErrorReport:
-    """Classify an exception into a structured report for the UI."""
+def build_error_report(exc: BaseException, browser: str = "Chrome") -> ErrorReport:
+    """Classify an exception into a structured report for the UI.
+
+    `browser` is the one the cookies were read from: yt-dlp's errors do not name it.
+    """
     if isinstance(exc, DownloadCancelled):
         return ErrorReport(
             short_message=gt(GF.dl_cancel),
@@ -84,7 +88,7 @@ def build_error_report(exc: BaseException) -> ErrorReport:
     raw = str(exc)
     if _CHROME_DPAPI_FAILED in raw:
         return ErrorReport(
-            short_message=gt(GF.error_chrome_dpapi),
+            short_message=gt(GF.error_chrome_dpapi).format(browser=browser),
             detail=detail,
             color="red",
             should_break=True,
@@ -93,7 +97,7 @@ def build_error_report(exc: BaseException) -> ErrorReport:
         )
     if _CHROME_COOKIE_LOCKED in raw:
         return ErrorReport(
-            short_message=gt(GF.error_chrome_cookies_locked),
+            short_message=gt(GF.error_chrome_cookies_locked).format(browser=browser),
             detail=detail,
             color="red",
             should_break=True,

@@ -8,7 +8,7 @@
 #   make run            Launch desktop app
 #   make mobile         Launch mobile UI simulation (390×844 window)
 #   make test           Run pytest
-#   make lint           Run ruff check + format check
+#   make lint           Run ruff check + format check + ty
 #   make fix            Auto-fix lint + format issues
 #   make apk            Build Android APK
 #   make deploy-android        Build APK + install on connected device via USB
@@ -96,7 +96,7 @@ test: ## Run pytest
 # ~/flutter/<version> when it is missing. Put it first so an older Flutter on PATH
 # does not get picked up and fail on "Invalid kernel binary format version".
 UI_FLUTTER = $(HOME)/flutter/$(shell $(RUN) python -c "from flet.version import flutter_version; print(flutter_version)")/bin
-UI_EXCLUDE = .venv venv dist .git .mypy_cache .ruff_cache .pytest_cache __pycache__ .coverage \
+UI_EXCLUDE = .venv venv dist .git .ruff_cache .pytest_cache __pycache__ .coverage \
 	"*.log" "*.egg-info" tests docs htmlcov .tox build Makefile "*.icns" "*.ico" "*.spec" android_libs tests_ui
 
 ui-test: ## Build the app and drive its real window (tests_ui/). UI_K="..." filters like pytest -k
@@ -109,9 +109,10 @@ speed-test: ## Download URL=... through the app's own path; print client, format
 	@test -n "$(URL)" || { echo "usage: make speed-test URL=https://... [MIN_MBPS=1]"; exit 2; }
 	$(RUN) python scripts/speed_test.py "$(URL)" --min-mbps $(MIN_MBPS)
 
-lint: ## Run ruff check + format check
+lint: ## Run ruff check + format check + ty
 	$(RUN) ruff check .
 	$(RUN) ruff format --check .
+	$(RUN) ty check
 
 fix: ## Auto-fix lint + format issues
 	$(RUN) ruff check --fix .
@@ -229,7 +230,7 @@ FLET_BUILD_OPTS := \
 	--skip-flutter-doctor \
 	--split-per-abi \
 	--android-legacy-packaging \
-	--exclude .venv venv dist .git .mypy_cache .ruff_cache .pytest_cache \
+	--exclude .venv venv dist .git .ruff_cache .pytest_cache \
 		__pycache__ .coverage "*.log" "*.egg-info" tests docs \
 		htmlcov .tox build Makefile "*.icns" "*.ico" "*.spec" \
 		check_results.txt test_outdir android_libs tests_ui \

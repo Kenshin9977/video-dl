@@ -902,8 +902,8 @@ class TestMainWindowLabels:
             app._refresh_labels()
             seen.append([app.download_button.content, *(h.value for h, _ in app._advanced_headings)])
 
-        assert seen[0] == ["Download", "Format", "Links and playlists", "Excerpt", "Login and network"]
-        assert seen[1] == ["Télécharger", "Format", "Liens et playlists", "Extrait", "Connexion et réseau"]
+        assert seen[0] == ["Download", "Format", "Login and network", "Links and playlists", "Excerpt"]
+        assert seen[1] == ["Télécharger", "Format", "Connexion et réseau", "Liens et playlists", "Extrait"]
 
         app._current_language_name = names[0]
         app._refresh_labels()

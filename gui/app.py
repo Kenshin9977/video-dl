@@ -885,7 +885,7 @@ class VideodlApp:
         return heading
 
     def _build_advanced_controls(self, timecode_rows) -> list[ft.Control]:
-        """The options by theme: format, links, excerpt, then login and network."""
+        """The options by theme: format, login and network, links, then excerpt."""
         self._advanced_headings: list[tuple[Text, GF]] = []
         original_row = Row(
             controls=[
@@ -896,7 +896,7 @@ class VideodlApp:
             ]
         )
         login_controls: list[ft.Control] = [self.cookies, self._login_help_icon]
-        if self._mobile:
+        if self._mobile and self._encode_label:
             self._encode_row = ft.Container(
                 content=Row(controls=[self.encode_indicator, self._encode_label]),
                 visible=False,
@@ -920,6 +920,8 @@ class VideodlApp:
             network_rows = [Row(controls=[*login_controls, self._proxy_field])]
         groups: list[tuple[GF, list[ft.Control]]] = [
             (GF.advanced_format, format_rows),
+            # High up: the errors send people here, and a small window cuts the bottom off.
+            (GF.advanced_network, network_rows),
             (
                 GF.advanced_links,
                 [
@@ -928,7 +930,6 @@ class VideodlApp:
                 ],
             ),
             (GF.advanced_excerpt, list(timecode_rows)),
-            (GF.advanced_network, network_rows),
         ]
         return [
             Column(

@@ -103,6 +103,11 @@ class GuiField(enum.Enum):
 
     # Progress window
     download = enum.auto()
+    download_action = enum.auto()
+    advanced_format = enum.auto()
+    advanced_links = enum.auto()
+    advanced_excerpt = enum.auto()
+    advanced_network = enum.auto()
     process = enum.auto()
     ff_remux = enum.auto()
     ff_reencode = enum.auto()
@@ -235,6 +240,32 @@ def get_text(field: GuiField) -> str:
             Language.english: "Download",
             Language.french: "Téléchargement",
             Language.german: "Herunterladen",
+        },
+        # The button, a verb. `download` is the progress bar's label.
+        GuiField.download_action: {
+            Language.english: "Download",
+            Language.french: "Télécharger",
+            Language.german: "Herunterladen",
+        },
+        GuiField.advanced_format: {
+            Language.english: "Format",
+            Language.french: "Format",
+            Language.german: "Format",
+        },
+        GuiField.advanced_links: {
+            Language.english: "Links and playlists",
+            Language.french: "Liens et playlists",
+            Language.german: "Links und Playlists",
+        },
+        GuiField.advanced_excerpt: {
+            Language.english: "Excerpt",
+            Language.french: "Extrait",
+            Language.german: "Ausschnitt",
+        },
+        GuiField.advanced_network: {
+            Language.english: "Login and network",
+            Language.french: "Connexion et réseau",
+            Language.german: "Anmeldung und Netzwerk",
         },
         GuiField.process: {
             Language.english: "Processing",

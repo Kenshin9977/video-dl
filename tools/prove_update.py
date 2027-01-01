@@ -21,7 +21,6 @@ import shutil
 import subprocess
 import sys
 import time
-import zipfile
 from pathlib import Path
 
 import psutil
@@ -153,19 +152,22 @@ class Proof:
         for package in waiting:
             self.damage(package)
         self.launch(exe, "Installed version: 90.0.2", OPENED)
+        # Not a fluke of the restart: the launch after that opens as well.
+        self.launch(exe, "Installed version: 90.0.2", OPENED)
         print("PASS 4: a damaged download left the app opening", flush=True)
 
     @staticmethod
     def damage(package: Path) -> None:
-        """Keep the manifest readable, so Velopack does try to install it, and empty the app."""
-        kept = {}
-        with zipfile.ZipFile(package) as archive:
-            for name in archive.namelist():
-                if name.endswith((".nuspec", "sq.version")):
-                    kept[name] = archive.read(name)
-        with zipfile.ZipFile(package, "w") as archive:
-            for name, content in kept.items():
-                archive.writestr(name, content)
+        """Overwrite a stretch in the middle, as a bad disk would.
+
+        The index at the end survives, so Velopack still reads the version and does try
+        to install it. A valid package without the app in it would be installed as is:
+        the contents are checked when downloaded, and only for corruption after that.
+        """
+        size = package.stat().st_size
+        with package.open("r+b") as f:
+            f.seek(size // 4)
+            f.write(os.urandom(size // 4))
 
     def uninstall(self) -> None:
         self.close()

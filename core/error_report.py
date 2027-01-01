@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import json
 import re
 import traceback
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import runtime
 from core.exceptions import (
@@ -26,6 +27,53 @@ BOT_CHECK = re.compile(r"confirm you.{0,3}re not a bot", re.IGNORECASE)
 # video) with how to pass cookies on its command line: "Use --cookies-from-browser
 # or --cookies ...". Those flags mean nothing to someone using the app.
 _NEEDS_COOKIES = "--cookies"
+
+# A bug, in the app or in yt-dlp: their text ("'NoneType' object is not
+# subscriptable") is for a developer. It stays in the details.
+_BUGS = (
+    TypeError,
+    AttributeError,
+    LookupError,
+    NameError,
+    AssertionError,
+    ArithmeticError,
+    NotImplementedError,
+    RecursionError,
+    UnicodeError,
+    json.JSONDecodeError,
+)
+# What yt-dlp wraps around the part worth reading.
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_ERROR_PREFIX = re.compile(r"^(?:\s*ERROR:\s*)+")
+_REPORT_REQUEST = re.compile(r"[;,.]?\s*please report this issue on\s.*", re.IGNORECASE | re.DOTALL)
+_CAUSED_BY = re.compile(r"\s*\(caused by .*\)\s*$", re.DOTALL)
+
+
+def _root_cause(exc: BaseException) -> BaseException:
+    """The error inside yt-dlp's wrappers: DownloadError.exc_info, then ExtractorError.cause."""
+    seen = {id(exc)}
+    while True:
+        # An ExtractorError has both, and its exc_info is often (None, None, None).
+        exc_info = getattr(exc, "exc_info", None)
+        wrapped = (getattr(exc, "cause", None), *(exc_info if isinstance(exc_info, tuple) else ()))
+        inner = next((e for e in wrapped if isinstance(e, BaseException) and id(e) not in seen), None)
+        if inner is None:
+            return exc
+        seen.add(id(inner))
+        exc = inner
+
+
+def _is_bug(exc: BaseException) -> bool:
+    root = _root_cause(exc)
+    # Several arguments to a ValueError print as a tuple, command output included.
+    return isinstance(root, _BUGS) or (isinstance(root, ValueError) and len(root.args) > 1)
+
+
+def _readable(raw: str) -> str:
+    """The first line of an error, without what yt-dlp adds around it."""
+    text = _ERROR_PREFIX.sub("", _ANSI.sub("", raw))
+    text = _CAUSED_BY.sub("", _REPORT_REQUEST.sub("", text)).strip()
+    return text.splitlines()[0].strip() if text else ""
 
 
 def is_bot_check(exc: BaseException) -> bool:
@@ -126,9 +174,8 @@ def build_error_report(exc: BaseException, browser: str = "Chrome") -> ErrorRepo
             has_detail=True,
             needs_login=not android,
         )
-    err_msg = raw.removeprefix("ERROR: ")
-    first_line = err_msg.splitlines()[0] if err_msg else err_msg
-    short = f"{gt(GF.dl_error)} {first_line}"
+    message = "" if _is_bug(exc) else _readable(raw)
+    short = f"{gt(GF.dl_error)} {message}" if message else gt(GF.error_unexpected)
     return ErrorReport(
         short_message=short,
         detail=detail,
@@ -136,3 +183,16 @@ def build_error_report(exc: BaseException, browser: str = "Chrome") -> ErrorRepo
         should_break=False,
         has_detail=True,
     )
+
+
+def build_cookie_error_report(exc: BaseException, browser: str) -> ErrorReport:
+    """Report on a video that needs a login when the browser's cookies could not be read.
+
+    However the reading failed: a missing profile, a damaged database or a bad
+    cookies.txt fails in ways nobody listed, and the user's way out is the same.
+    """
+    report = build_error_report(exc, browser)
+    raw = str(exc)
+    if _CHROME_DPAPI_FAILED not in raw and _CHROME_COOKIE_LOCKED not in raw:
+        report = replace(report, short_message=gt(GF.error_cookies_unreadable).format(browser=browser))
+    return replace(report, should_break=False, has_detail=True, needs_login=True)

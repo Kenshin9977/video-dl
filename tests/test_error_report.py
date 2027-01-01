@@ -169,3 +169,64 @@ class TestLoginHelpIsOfferedWhenItCanHelp:
         monkeypatch.setattr(er.runtime, "is_android", lambda: False)
         for exc in (Exception("HTTP Error 404: Not Found"), DownloadCancelled(), DownloadTimeout("u")):
             assert not build_error_report(exc).needs_login
+
+
+class TestNoRawMessages:
+    """ "'NoneType' object is not subscriptable" reached the window as is."""
+
+    def _wrapped(self, cause):
+        """The cause as yt-dlp hands it over: in an ExtractorError, in a DownloadError."""
+        from yt_dlp.utils import DownloadError, ExtractorError
+
+        inner = ExtractorError("An extractor error has occurred.", cause=cause, video_id="abc", ie="youtube")
+        return DownloadError(f"ERROR: {inner}", (ExtractorError, inner, None))
+
+    def test_a_bug_is_not_quoted_but_kept_in_the_details(self):
+        for bug in (
+            TypeError("'NoneType' object is not subscriptable"),
+            KeyError("videoDetails"),
+            AttributeError("x has no attribute y"),
+            ValueError("ffprobe", b"out", b"err"),
+        ):
+            report = build_error_report(bug)
+            assert report.short_message == er.gt(er.GF.error_unexpected), bug
+            assert report.has_detail
+            assert type(bug).__name__ in report.detail
+
+    def test_a_bug_inside_yt_dlp_wrappers_is_found(self):
+        report = build_error_report(self._wrapped(KeyError("videoDetails")))
+
+        assert report.short_message == er.gt(er.GF.error_unexpected)
+
+    def test_a_network_error_keeps_its_message_without_the_wrapping(self):
+        report = build_error_report(self._wrapped(ConnectionError("reset")))
+
+        assert "An extractor error has occurred" in report.short_message
+        for noise in ("ERROR:", "caused by", "please report"):
+            assert noise not in report.short_message
+
+    def test_repeated_prefixes_and_colors_are_removed(self):
+        report = build_error_report(RuntimeError("\x1b[0;31mERROR:\x1b[0m ERROR: video unavailable"))
+
+        assert report.short_message == f"{er.gt(er.GF.dl_error)} video unavailable"
+
+    def test_an_empty_error_still_says_something(self):
+        assert build_error_report(RuntimeError()).short_message == er.gt(er.GF.error_unexpected)
+
+    def test_unreadable_cookies_read_the_same_however_they_failed(self):
+        for exc in (
+            TypeError("'NoneType' object is not subscriptable"),
+            FileNotFoundError("no brave cookies"),
+            OSError(),
+        ):
+            report = er.build_cookie_error_report(exc, "Brave")
+            assert report.short_message == er.gt(er.GF.error_cookies_unreadable).format(browser="Brave")
+            assert report.needs_login
+            assert not report.should_break
+
+    def test_known_cookie_failures_keep_their_own_advice(self):
+        for message in ("Could not copy Chrome cookie database", "Failed to decrypt with DPAPI"):
+            exc = RuntimeError(message)
+            report = er.build_cookie_error_report(exc, "Brave")
+            assert report.short_message == build_error_report(exc, "Brave").short_message
+            assert not report.should_break

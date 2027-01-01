@@ -207,6 +207,18 @@ class TestBuildBrowserOpts:
     def test_chrome_without_cookies_file_returns_empty(self):
         assert build_browser_opts("Chrome", "None") == {}
 
+    def test_chrome_cookies_file_reaches_yt_dlp_and_is_not_rewritten(self, tmp_path):
+        from yt_dlp import YoutubeDL
+
+        content = "# Netscape HTTP Cookie File\n.example.com\tTRUE\t/\tFALSE\t4102444800\tsid\tabc\n"
+        path = tmp_path / "cookies.txt"
+        path.write_text(content)
+
+        with YoutubeDL({"quiet": True, **build_browser_opts("Chrome", "None", str(path))}) as ydl:
+            assert [c.name for c in ydl.cookiejar] == ["sid"]
+
+        assert path.read_text() == content
+
     def test_other_browser(self):
         opts = build_browser_opts("Firefox", "None")
         assert opts["cookiesfrombrowser"] == ["firefox"]

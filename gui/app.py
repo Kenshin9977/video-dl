@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import threading
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -110,6 +111,7 @@ from videodl_logger import get_log_dir
 
 if TYPE_CHECKING:
     from flet import Page
+    from yt_dlp import YoutubeDL
 
 
 logger = logging.getLogger("videodl")
@@ -188,6 +190,30 @@ class _AppStatusCallback:
         self._app._mark_ui_dirty()
 
 
+# Plain "yellow" cannot be read on a white window, nor "red" comfortably on a black one.
+_STATUS_COLORS_LIGHT = {"yellow": "#7A4B00", "red": "#B3261E", "green": "#1B6E20"}
+_STATUS_COLORS_DARK = {"yellow": "#FFD54F", "red": "#FF8A80", "green": "#81C784"}
+
+
+def _open_ydl(ydl_opts: dict, status_cb) -> tuple[YoutubeDL, Exception | None]:
+    """Build the YoutubeDL, without cookies when they cannot be read.
+
+    The default browser is picked for the user on first start, and on Windows most
+    lock or encrypt their cookies: public videos must not fail over a login they do
+    not need. The error comes back too, for the videos that do.
+    """
+    try:
+        ydl = create_ydl(ydl_opts, status_cb, sys_vars.FF_PATH)
+        _ = ydl.cookiejar  # read on first use, which would otherwise be mid-download
+        return ydl, None
+    except Exception as e:
+        public_opts = {k: v for k, v in ydl_opts.items() if k not in ("cookiesfrombrowser", "cookiefile")}
+        if len(public_opts) == len(ydl_opts):
+            raise
+        logger.warning("Cookies could not be read, going on without them: %s", e)
+        return create_ydl(public_opts, status_cb, sys_vars.FF_PATH), e
+
+
 class VideodlApp:
     def __init__(self, page: Page, *, mobile: bool = False):
         is_dark = _system_is_dark(page)
@@ -220,6 +246,7 @@ class VideodlApp:
         self._height_advanced = 370
         self._height_download = 120
         self._height_preview = 78
+        self._height_error = 110
         if not self._mobile:
             self.page.window.height = self._height_collapsed
             self.page.window.min_height = self._height_collapsed
@@ -701,7 +728,9 @@ class VideodlApp:
         # shared one ended up rendered inside this banner, hidden whenever the banner
         # is. Every plain status ("Download finished.", "Download cancelled.") went
         # to the screen that way and never showed.
-        self._download_error_text = Text(expand=True, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS)
+        self._download_error_text = Text(expand=True, max_lines=4, overflow=ft.TextOverflow.ELLIPSIS)
+        self._download_error_icon = Icon(Icons.ERROR_OUTLINE, size=18)
+        self._status_color_name: str | None = None
         # Next to an error a login would fix: opens the login help.
         self.login_help_button = ft.TextButton(
             gt(GF.login_help),
@@ -709,13 +738,20 @@ class VideodlApp:
             on_click=self._open_login_help,
             visible=False,
         )
+        # On its own line under the buttons, across the window: squeezed beside them,
+        # a message was cut after a few words unless the window was widened by hand.
         self.download_status_banner = ft.Container(
             content=Row(
-                [Icon(Icons.ERROR_OUTLINE, color="red", size=18), self._download_error_text],
-                spacing=6,
+                [
+                    self._download_error_icon,
+                    self._download_error_text,
+                    Icon(Icons.OPEN_IN_FULL, size=16, color=Colors.ON_SURFACE_VARIANT),
+                ],
+                spacing=10,
             ),
             on_click=self._show_error_dialog,
-            expand=True,
+            padding=10,
+            border_radius=8,
             visible=False,
             tooltip=gt(GF.error_click_for_details),
         )
@@ -894,7 +930,7 @@ class VideodlApp:
         # sites that throttle it (YouTube) or need cookies, the native downloader is
         # faster, so leave those to yt-dlp. The opts are shared across the whole batch,
         # so one throttled URL opts the batch out.
-        has_cookies = "cookiesfrombrowser" in self.ydl_opts or "cookiesfile" in self.ydl_opts
+        has_cookies = "cookiesfrombrowser" in self.ydl_opts or "cookiefile" in self.ydl_opts
         urls = [self.media_link.value, *self._queue.waiting_urls()]
         if (
             sys_vars.ARIA2C_PATH
@@ -1190,6 +1226,7 @@ class VideodlApp:
         self.page.theme_mode = ThemeMode.DARK if dark else ThemeMode.LIGHT
         for control in self.start_controls + self.end_controls:
             control.border_color = None
+        self._apply_status_color()
 
     def _playlist_checkbox_change(self, e):
         playlist: bool = e.control.value
@@ -1481,6 +1518,8 @@ class VideodlApp:
             h += self._height_advanced
         if self.download_progress.visible:
             h += self._height_download
+        if self.download_status_banner.visible:
+            h += self._height_error
         return h
 
     def _resize_window(self):
@@ -1903,7 +1942,18 @@ class VideodlApp:
         self.download_status_banner.visible = False
         self.download_status_text.value = message
         self.download_status_text.visible = True
+        self._status_color_name = color
+        self._apply_status_color()
+        self._resize_window()
+
+    def _apply_status_color(self):
+        """Color the status line and the error banner for the current theme."""
+        shades = _STATUS_COLORS_LIGHT if self.page.theme_mode == ThemeMode.LIGHT else _STATUS_COLORS_DARK
+        color = shades.get(self._status_color_name, self._status_color_name)
         self.download_status_text.color = color
+        self._download_error_text.color = color
+        self._download_error_icon.color = color
+        self.download_status_banner.bgcolor = Colors.with_opacity(0.1, color) if color else None
 
     def _show_error(self, report: ErrorReport):
         self._error_report = report
@@ -1911,22 +1961,36 @@ class VideodlApp:
         # the plain status text does. Never both, or it shows twice.
         target = self._download_error_text if report.has_detail else self.download_status_text
         target.value = report.short_message
-        target.color = report.color
+        self._status_color_name = report.color
+        self._apply_status_color()
         self.download_status_banner.visible = report.has_detail
         self.download_status_text.visible = not report.has_detail
         self.login_help_button.visible = report.needs_login and not self._mobile
+        self._resize_window()
 
     def _show_error_dialog(self, e):
         if not self._error_report or not self._error_report.has_detail:
             return
         detail = self._error_report.detail
-        detail_field = TextField(
-            value=detail,
-            read_only=True,
-            multiline=True,
-            min_lines=8,
-            max_lines=15,
-            text_size=12,
+        # One scroll for the whole dialog: the message to read, then the trace to copy.
+        content = Column(
+            controls=[
+                Text(self._error_report.short_message, selectable=True),
+                ft.Container(
+                    content=Text(
+                        detail,
+                        size=12,
+                        font_family="Consolas" if PLATFORM == "Windows" else "monospace",
+                        selectable=True,
+                    ),
+                    bgcolor=Colors.SURFACE_CONTAINER_HIGHEST,
+                    border_radius=8,
+                    padding=10,
+                ),
+            ],
+            spacing=12,
+            scroll=ft.ScrollMode.AUTO,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         )
 
         async def copy_to_clipboard(_e):
@@ -1936,8 +2000,8 @@ class VideodlApp:
             runtime.get_paths().open_folder(str(get_log_dir()))
 
         dialog = ft.AlertDialog(
-            title=Text(self._error_report.short_message),
-            content=ft.Container(content=detail_field, width=550, height=300),
+            title=Text(gt(GF.notify_failed), size=20),
+            content=ft.Container(content=content, width=550, height=300),
             actions=[
                 ft.TextButton(gt(GF.error_copy), on_click=copy_to_clipboard),
                 ft.TextButton(gt(GF.error_open_log), on_click=open_log_folder),
@@ -2280,10 +2344,11 @@ class VideodlApp:
         downloaded: list[DownloadedFile] = []
         last_report: ErrorReport | None = None
         ydl_opts = self._gen_ydl_opts()
+        browser = ydl_opts.get("cookiesfrombrowser", ["chrome"])[0].capitalize()
         try:
-            ydl = await asyncio.to_thread(create_ydl, ydl_opts, status_cb, sys_vars.FF_PATH)
+            ydl, cookie_error = await asyncio.to_thread(_open_ydl, ydl_opts, status_cb)
         except Exception as e:
-            report = build_error_report(e)
+            report = build_error_report(e, browser)
             logger.error(report.short_message)
             self._show_error(report)
             self._notify_end([], report)
@@ -2342,7 +2407,10 @@ class VideodlApp:
                 self._history.add(files, history_options)
                 self._queue.finish(item, files[0].title if len(files) == 1 else "")
             except Exception as e:
-                report = build_error_report(e)
+                report = build_error_report(e, browser)
+                if cookie_error and report.needs_login:
+                    # The login was needed after all: say why it was not there.
+                    report = replace(build_error_report(cookie_error, browser), should_break=False, needs_login=True)
                 logger.error(report.short_message)
                 self._show_error(report)
                 last_report = report
@@ -2487,12 +2555,12 @@ class VideodlApp:
                 controls=[
                     self.download_button,
                     self.cancel_button,
-                    self.download_status_banner,
                     self.download_status_text,
                     self.login_help_button,
                     *([] if self._mobile else [self.open_file_button, self.open_folder_button]),
                 ]
             ),
+            self.download_status_banner,
             self.download_progress,
             self.process_progress,
         ]

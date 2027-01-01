@@ -243,7 +243,7 @@ class VideodlApp:
         )
         self.page.theme_mode = ThemeMode.DARK if is_dark else ThemeMode.LIGHT
         self._height_collapsed = 518
-        self._height_advanced = 370
+        self._height_advanced = 470
         self._height_download = 120
         self._height_preview = 78
         self._height_error = 110
@@ -260,6 +260,7 @@ class VideodlApp:
         self.media_link = TextField(
             key="media_link",
             label=gt(GF.link),
+            expand=True,
             autofocus=not mobile,
             dense=True,
             keyboard_type=ft.KeyboardType.NONE if mobile else ft.KeyboardType.TEXT,
@@ -338,7 +339,7 @@ class VideodlApp:
         )
         self._current_language_name = get_current_language_name()
         self.language_button = PopupMenuButton(
-            content=Text(self._current_language_name, size=24),
+            content=self._language_label(self._current_language_name),
             items=self._build_language_items(),
         )
         self._is_dark = is_dark
@@ -468,10 +469,10 @@ class VideodlApp:
         self._cookies_file_picker = FilePicker()
         self._cookies_file_picker.on_result = self._on_cookies_file_picked  # type: ignore[attr-defined]
         self.page.services.append(self._cookies_file_picker)
-        self._login_help_intro = Text(gt(GF.login_help_intro), size=12)
+        self._login_help_intro = Text(gt(GF.login_help_intro), size=14)
         self._chrome_cookies_info = Text(
             gt(GF.chrome_cookies_dialog_body),
-            size=12,
+            size=14,
         )
         self._chrome_cookies_store_link = ft.TextButton(
             gt(GF.chrome_cookies_store_link),
@@ -503,16 +504,26 @@ class VideodlApp:
             tight=True,
             visible=PLATFORM == "Windows",
         )
-        self._login_help_title = Text(gt(GF.login_help_title))
+        self._login_help_title = Text(gt(GF.login_help_title), size=20)
         self._login_help_close = ft.TextButton(gt(GF.error_close), on_click=lambda _e: self.page.pop_dialog())
         self._login_help_dialog = ft.AlertDialog(
             title=self._login_help_title,
             content=ft.Container(
                 content=Column(
-                    controls=[self._login_help_intro, self._chrome_cookies_section],
+                    controls=[
+                        ft.Container(
+                            content=Column(
+                                controls=[self._login_help_intro, self._chrome_cookies_section],
+                                spacing=6,
+                                tight=True,
+                            ),
+                            padding=ft.Padding.only(right=16),  # room for the scrollbar
+                        )
+                    ],
                     spacing=6,
                     tight=True,
-                    scroll=ft.ScrollMode.AUTO,
+                    # Always: the file button sits below the fold in the small window.
+                    scroll=ft.ScrollMode.ALWAYS,
                 ),
                 width=460,
             ),
@@ -611,7 +622,7 @@ class VideodlApp:
             )
 
         self.start_checkbox = Checkbox(
-            label="Start",
+            label=gt(GF.start),
             on_change=self._start_checkbox_change,
         )
         self.start_h = _timecode_field()
@@ -619,7 +630,7 @@ class VideodlApp:
         self.start_s = _timecode_field()
         self.start_controls = [self.start_h, self.start_m, self.start_s]
         self.end_checkbox = Checkbox(
-            label="End",
+            label=gt(GF.end),
             on_change=self._end_checkbox_change,
         )
         self.end_h = _timecode_field()
@@ -656,7 +667,7 @@ class VideodlApp:
                         Text(":"),
                         self.start_s,
                     ],
-                    height=50,
+                    height=42,
                 ),
                 Row(
                     controls=[
@@ -667,7 +678,7 @@ class VideodlApp:
                         Text(":"),
                         self.end_s,
                     ],
-                    height=50,
+                    height=42,
                 ),
             ]
 
@@ -685,9 +696,9 @@ class VideodlApp:
             self._encode_label is not None,
             self._mobile,
         )
-        self.download_button = Button(
+        self.download_button = ft.FilledButton(
             key="download_button",
-            content="Download",
+            content=gt(GF.download_action),
             on_click=self._download_clicked,
             disabled=True,
             tooltip=gt(GF.invalid_url),
@@ -868,38 +879,67 @@ class VideodlApp:
             self.tomlconfig.update(CK_DEST_FOLDER, result)
             self.page.update()
 
-    def _build_advanced_controls(self, timecode_rows):
-        codec_row_controls: list[ft.Control] = [self.video_codec, self.audio_codec]
-        if not self._mobile:
-            codec_row_controls.append(self.encode_indicator)
-        rows: list[ft.Control] = []
-        if self._mobile and self._encode_label:
+    def _advanced_heading(self, field: GF) -> Text:
+        heading = Text(gt(field), size=12, weight=FontWeight.W_600, color=Colors.PRIMARY)
+        self._advanced_headings.append((heading, field))
+        return heading
+
+    def _build_advanced_controls(self, timecode_rows) -> list[ft.Control]:
+        """The options by theme: format, links, excerpt, then login and network."""
+        self._advanced_headings: list[tuple[Text, GF]] = []
+        original_row = Row(
+            controls=[
+                self.original_checkbox,
+                self._original_spinner,
+                self.original_video_dropdown,
+                self.original_audio_dropdown,
+            ]
+        )
+        login_controls: list[ft.Control] = [self.cookies, self._login_help_icon]
+        if self._mobile:
             self._encode_row = ft.Container(
                 content=Row(controls=[self.encode_indicator, self._encode_label]),
-                padding=ft.Padding.only(bottom=6),
                 visible=False,
             )
-            rows.append(self._encode_row)
-        rows.append(Row(controls=codec_row_controls))
-        rows += [
-            Row(
-                controls=[
-                    self.original_checkbox,
-                    self._original_spinner,
-                    self.original_video_dropdown,
-                    self.original_audio_dropdown,
-                ]
+            format_rows: list[ft.Control] = [
+                self._encode_row,
+                Row(controls=[self.video_codec, self.audio_codec]),
+                original_row,
+                Row(controls=[self.subtitles]),
+            ]
+            network_rows: list[ft.Control] = [
+                Row(controls=login_controls, visible=False),
+                Row(controls=[self._proxy_field]),
+                Row(controls=[self.check_updates]),
+            ]
+        else:
+            format_rows = [
+                Row(controls=[self.video_codec, self.audio_codec, self.encode_indicator, self.subtitles]),
+                original_row,
+            ]
+            network_rows = [Row(controls=[*login_controls, self._proxy_field])]
+        groups: list[tuple[GF, list[ft.Control]]] = [
+            (GF.advanced_format, format_rows),
+            (
+                GF.advanced_links,
+                [
+                    Row(controls=[self.playlist, self.indices, self.indices_selected]),
+                    Row(controls=[self.clipboard_link]),
+                ],
             ),
-            ft.Container(height=8),
-            Row(controls=[self.playlist, self.indices, self.indices_selected]),
-            Row(controls=[self.subtitles, self.cookies, self._login_help_icon], spacing=4),
-            Row(controls=[self._proxy_field]),
-            *timecode_rows,
+            (GF.advanced_excerpt, list(timecode_rows)),
+            (GF.advanced_network, network_rows),
         ]
-        rows.append(Row(controls=[self.clipboard_link]))
-        if self._mobile:
-            rows.append(Row(controls=[self.check_updates]))
-        return rows
+        return [
+            Column(
+                controls=[
+                    Column(controls=[self._advanced_heading(field), *rows], spacing=8, tight=True)
+                    for field, rows in groups
+                ],
+                spacing=12,
+                tight=True,
+            )
+        ]
 
     def _gen_ydl_opts(self) -> dict:
         """
@@ -1118,6 +1158,15 @@ class VideodlApp:
             (ec[0].value, ec[1].value, ec[2].value),
         )
 
+    @staticmethod
+    def _language_label(name: str) -> Row:
+        """A globe and an arrow: Windows draws the flag as two bare letters, which do not look clickable."""
+        return Row(
+            controls=[Icon(Icons.LANGUAGE, size=18), Text(name, size=18), Icon(Icons.ARROW_DROP_DOWN, size=18)],
+            spacing=4,
+            tight=True,
+        )
+
     def _build_language_items(self):
         return [
             PopupMenuItem(Text(name, size=20), on_click=self._on_language_click)
@@ -1127,7 +1176,7 @@ class VideodlApp:
     def _on_language_click(self, e):
         lang_name = e.control.content.value
         self._current_language_name = lang_name
-        self.language_button.content = Text(lang_name, size=24)
+        self.language_button.content = self._language_label(lang_name)
         self.language_button.items = self._build_language_items()
         self.tomlconfig.update(CK_LANGUAGE, lang_name)
         self._refresh_labels()
@@ -1205,7 +1254,9 @@ class VideodlApp:
         self._history_close_button.content = gt(GF.error_close)
         self._render_queue()
         self.advanced_section.title = gt(GF.advanced)
-        self.download_button.content = gt(GF.download)
+        for heading, field in self._advanced_headings:
+            heading.value = gt(field)
+        self.download_button.content = gt(GF.download_action)
         self.cancel_button.content = gt(GF.cancel_button)
         self.download_progress_text.value = gt(GF.download)
         self.process_progress_text.value = gt(GF.process)
@@ -1527,7 +1578,8 @@ class VideodlApp:
             return
         h = self._compute_window_height()
         self.page.window.height = h
-        self.page.window.min_height = h
+        # Not the minimum: with Advanced open it is taller than a small screen, and the
+        # page scrolls.
 
     def _advanced_toggle(self, e):
         self._resize_window()
@@ -2623,7 +2675,7 @@ class VideodlApp:
     def load_config(self):
         options = self.tomlconfig.config[USER_OPTIONS]
         self._current_language_name = options[CK_LANGUAGE]
-        self.language_button.content = Text(self._current_language_name, size=24)
+        self.language_button.content = self._language_label(self._current_language_name)
         set_current_language(self._current_language_name)
         self._is_dark = options[CK_THEME]
         self._theme_switch.value = self._is_dark

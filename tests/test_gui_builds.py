@@ -888,3 +888,31 @@ class TestUnreadableCookies:
 
         with pytest.raises(ValueError, match="bad option"):
             gui.app._open_ydl({"verbose": True}, None)
+
+
+class TestMainWindowLabels:
+    def test_the_button_and_the_advanced_groups_follow_the_language(self, page):
+        import gui.app
+
+        app = VideodlApp(page)
+        names = gui.app.get_available_languages_name()
+        seen = []
+        for name in names[:2]:
+            app._current_language_name = name
+            app._refresh_labels()
+            seen.append([app.download_button.content, *(h.value for h, _ in app._advanced_headings)])
+
+        assert seen[0] == ["Download", "Format", "Links and playlists", "Excerpt", "Login and network"]
+        assert seen[1] == ["Télécharger", "Format", "Liens et playlists", "Extrait", "Connexion et réseau"]
+
+        app._current_language_name = names[0]
+        app._refresh_labels()
+
+    def test_advanced_does_not_force_a_window_taller_than_the_screen(self, page):
+        app = VideodlApp(page)
+        app.advanced_section.expanded = True
+
+        app._resize_window()
+
+        assert page.window.height == app._height_collapsed + app._height_advanced
+        assert page.window.min_height == app._height_collapsed

@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import threading
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -110,6 +111,7 @@ from videodl_logger import get_log_dir
 
 if TYPE_CHECKING:
     from flet import Page
+    from yt_dlp import YoutubeDL
 
 
 logger = logging.getLogger("videodl")
@@ -188,6 +190,30 @@ class _AppStatusCallback:
         self._app._mark_ui_dirty()
 
 
+# Plain "yellow" cannot be read on a white window, nor "red" comfortably on a black one.
+_STATUS_COLORS_LIGHT = {"yellow": "#7A4B00", "red": "#B3261E", "green": "#1B6E20"}
+_STATUS_COLORS_DARK = {"yellow": "#FFD54F", "red": "#FF8A80", "green": "#81C784"}
+
+
+def _open_ydl(ydl_opts: dict, status_cb) -> tuple[YoutubeDL, Exception | None]:
+    """Build the YoutubeDL, without cookies when they cannot be read.
+
+    The default browser is picked for the user on first start, and on Windows most
+    lock or encrypt their cookies: public videos must not fail over a login they do
+    not need. The error comes back too, for the videos that do.
+    """
+    try:
+        ydl = create_ydl(ydl_opts, status_cb, sys_vars.FF_PATH)
+        _ = ydl.cookiejar  # read on first use, which would otherwise be mid-download
+        return ydl, None
+    except Exception as e:
+        public_opts = {k: v for k, v in ydl_opts.items() if k not in ("cookiesfrombrowser", "cookiefile")}
+        if len(public_opts) == len(ydl_opts):
+            raise
+        logger.warning("Cookies could not be read, going on without them: %s", e)
+        return create_ydl(public_opts, status_cb, sys_vars.FF_PATH), e
+
+
 class VideodlApp:
     def __init__(self, page: Page, *, mobile: bool = False):
         is_dark = _system_is_dark(page)
@@ -217,9 +243,10 @@ class VideodlApp:
         )
         self.page.theme_mode = ThemeMode.DARK if is_dark else ThemeMode.LIGHT
         self._height_collapsed = 518
-        self._height_advanced = 370
+        self._height_advanced = 470
         self._height_download = 120
         self._height_preview = 78
+        self._height_error = 110
         if not self._mobile:
             self.page.window.height = self._height_collapsed
             self.page.window.min_height = self._height_collapsed
@@ -233,6 +260,7 @@ class VideodlApp:
         self.media_link = TextField(
             key="media_link",
             label=gt(GF.link),
+            expand=True,
             autofocus=not mobile,
             dense=True,
             keyboard_type=ft.KeyboardType.NONE if mobile else ft.KeyboardType.TEXT,
@@ -311,7 +339,7 @@ class VideodlApp:
         )
         self._current_language_name = get_current_language_name()
         self.language_button = PopupMenuButton(
-            content=Text(self._current_language_name, size=24),
+            content=self._language_label(self._current_language_name),
             items=self._build_language_items(),
         )
         self._is_dark = is_dark
@@ -441,10 +469,10 @@ class VideodlApp:
         self._cookies_file_picker = FilePicker()
         self._cookies_file_picker.on_result = self._on_cookies_file_picked
         self.page.services.append(self._cookies_file_picker)
-        self._login_help_intro = Text(gt(GF.login_help_intro), size=12)
+        self._login_help_intro = Text(gt(GF.login_help_intro), size=14)
         self._chrome_cookies_info = Text(
             gt(GF.chrome_cookies_dialog_body),
-            size=12,
+            size=14,
         )
         self._chrome_cookies_store_link = ft.TextButton(
             gt(GF.chrome_cookies_store_link),
@@ -476,16 +504,26 @@ class VideodlApp:
             tight=True,
             visible=PLATFORM == "Windows",
         )
-        self._login_help_title = Text(gt(GF.login_help_title))
+        self._login_help_title = Text(gt(GF.login_help_title), size=20)
         self._login_help_close = ft.TextButton(gt(GF.error_close), on_click=lambda _e: self.page.pop_dialog())
         self._login_help_dialog = ft.AlertDialog(
             title=self._login_help_title,
             content=ft.Container(
                 content=Column(
-                    controls=[self._login_help_intro, self._chrome_cookies_section],
+                    controls=[
+                        ft.Container(
+                            content=Column(
+                                controls=[self._login_help_intro, self._chrome_cookies_section],
+                                spacing=6,
+                                tight=True,
+                            ),
+                            padding=ft.Padding.only(right=16),  # room for the scrollbar
+                        )
+                    ],
                     spacing=6,
                     tight=True,
-                    scroll=ft.ScrollMode.AUTO,
+                    # Always: the file button sits below the fold in the small window.
+                    scroll=ft.ScrollMode.ALWAYS,
                 ),
                 width=460,
             ),
@@ -584,7 +622,7 @@ class VideodlApp:
             )
 
         self.start_checkbox = Checkbox(
-            label="Start",
+            label=gt(GF.start),
             on_change=self._start_checkbox_change,
         )
         self.start_h = _timecode_field()
@@ -592,7 +630,7 @@ class VideodlApp:
         self.start_s = _timecode_field()
         self.start_controls = [self.start_h, self.start_m, self.start_s]
         self.end_checkbox = Checkbox(
-            label="End",
+            label=gt(GF.end),
             on_change=self._end_checkbox_change,
         )
         self.end_h = _timecode_field()
@@ -629,7 +667,7 @@ class VideodlApp:
                         Text(":"),
                         self.start_s,
                     ],
-                    height=50,
+                    height=42,
                 ),
                 Row(
                     controls=[
@@ -640,7 +678,7 @@ class VideodlApp:
                         Text(":"),
                         self.end_s,
                     ],
-                    height=50,
+                    height=42,
                 ),
             ]
 
@@ -658,9 +696,9 @@ class VideodlApp:
             self._encode_label is not None,
             self._mobile,
         )
-        self.download_button = Button(
+        self.download_button = ft.FilledButton(
             key="download_button",
-            content="Download",
+            content=gt(GF.download_action),
             on_click=self._download_clicked,
             disabled=True,
             tooltip=gt(GF.invalid_url),
@@ -701,7 +739,9 @@ class VideodlApp:
         # shared one ended up rendered inside this banner, hidden whenever the banner
         # is. Every plain status ("Download finished.", "Download cancelled.") went
         # to the screen that way and never showed.
-        self._download_error_text = Text(expand=True, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS)
+        self._download_error_text = Text(expand=True, max_lines=4, overflow=ft.TextOverflow.ELLIPSIS)
+        self._download_error_icon = Icon(Icons.ERROR_OUTLINE, size=18)
+        self._status_color_name: str | None = None
         # Next to an error a login would fix: opens the login help.
         self.login_help_button = ft.TextButton(
             gt(GF.login_help),
@@ -709,13 +749,20 @@ class VideodlApp:
             on_click=self._open_login_help,
             visible=False,
         )
+        # On its own line under the buttons, across the window: squeezed beside them,
+        # a message was cut after a few words unless the window was widened by hand.
         self.download_status_banner = ft.Container(
             content=Row(
-                [Icon(Icons.ERROR_OUTLINE, color="red", size=18), self._download_error_text],
-                spacing=6,
+                [
+                    self._download_error_icon,
+                    self._download_error_text,
+                    Icon(Icons.OPEN_IN_FULL, size=16, color=Colors.ON_SURFACE_VARIANT),
+                ],
+                spacing=10,
             ),
             on_click=self._show_error_dialog,
-            expand=True,
+            padding=10,
+            border_radius=8,
             visible=False,
             tooltip=gt(GF.error_click_for_details),
         )
@@ -832,38 +879,68 @@ class VideodlApp:
             self.tomlconfig.update(CK_DEST_FOLDER, result)
             self.page.update()
 
-    def _build_advanced_controls(self, timecode_rows):
-        codec_row_controls: list[ft.Control] = [self.video_codec, self.audio_codec]
-        if not self._mobile:
-            codec_row_controls.append(self.encode_indicator)
-        rows: list[ft.Control] = []
+    def _advanced_heading(self, field: GF) -> Text:
+        heading = Text(gt(field), size=12, weight=FontWeight.W_600, color=Colors.PRIMARY)
+        self._advanced_headings.append((heading, field))
+        return heading
+
+    def _build_advanced_controls(self, timecode_rows) -> list[ft.Control]:
+        """The options by theme: format, login and network, links, then excerpt."""
+        self._advanced_headings: list[tuple[Text, GF]] = []
+        original_row = Row(
+            controls=[
+                self.original_checkbox,
+                self._original_spinner,
+                self.original_video_dropdown,
+                self.original_audio_dropdown,
+            ]
+        )
+        login_controls: list[ft.Control] = [self.cookies, self._login_help_icon]
         if self._mobile and self._encode_label:
             self._encode_row = ft.Container(
                 content=Row(controls=[self.encode_indicator, self._encode_label]),
-                padding=ft.Padding.only(bottom=6),
                 visible=False,
             )
-            rows.append(self._encode_row)
-        rows.append(Row(controls=codec_row_controls))
-        rows += [
-            Row(
-                controls=[
-                    self.original_checkbox,
-                    self._original_spinner,
-                    self.original_video_dropdown,
-                    self.original_audio_dropdown,
-                ]
+            format_rows: list[ft.Control] = [
+                self._encode_row,
+                Row(controls=[self.video_codec, self.audio_codec]),
+                original_row,
+                Row(controls=[self.subtitles]),
+            ]
+            network_rows: list[ft.Control] = [
+                Row(controls=login_controls, visible=False),
+                Row(controls=[self._proxy_field]),
+                Row(controls=[self.check_updates]),
+            ]
+        else:
+            format_rows = [
+                Row(controls=[self.video_codec, self.audio_codec, self.encode_indicator, self.subtitles]),
+                original_row,
+            ]
+            network_rows = [Row(controls=[*login_controls, self._proxy_field])]
+        groups: list[tuple[GF, list[ft.Control]]] = [
+            (GF.advanced_format, format_rows),
+            # High up: the errors send people here, and a small window cuts the bottom off.
+            (GF.advanced_network, network_rows),
+            (
+                GF.advanced_links,
+                [
+                    Row(controls=[self.playlist, self.indices, self.indices_selected]),
+                    Row(controls=[self.clipboard_link]),
+                ],
             ),
-            ft.Container(height=8),
-            Row(controls=[self.playlist, self.indices, self.indices_selected]),
-            Row(controls=[self.subtitles, self.cookies, self._login_help_icon], spacing=4),
-            Row(controls=[self._proxy_field]),
-            *timecode_rows,
+            (GF.advanced_excerpt, list(timecode_rows)),
         ]
-        rows.append(Row(controls=[self.clipboard_link]))
-        if self._mobile:
-            rows.append(Row(controls=[self.check_updates]))
-        return rows
+        return [
+            Column(
+                controls=[
+                    Column(controls=[self._advanced_heading(field), *rows], spacing=8, tight=True)
+                    for field, rows in groups
+                ],
+                spacing=12,
+                tight=True,
+            )
+        ]
 
     def _gen_ydl_opts(self) -> dict:
         """
@@ -894,7 +971,7 @@ class VideodlApp:
         # sites that throttle it (YouTube) or need cookies, the native downloader is
         # faster, so leave those to yt-dlp. The opts are shared across the whole batch,
         # so one throttled URL opts the batch out.
-        has_cookies = "cookiesfrombrowser" in self.ydl_opts or "cookiesfile" in self.ydl_opts
+        has_cookies = "cookiesfrombrowser" in self.ydl_opts or "cookiefile" in self.ydl_opts
         urls = [self.media_link.value, *self._queue.waiting_urls()]
         if (
             sys_vars.ARIA2C_PATH
@@ -1082,6 +1159,15 @@ class VideodlApp:
             (ec[0].value, ec[1].value, ec[2].value),
         )
 
+    @staticmethod
+    def _language_label(name: str) -> Row:
+        """A globe and an arrow: Windows draws the flag as two bare letters, which do not look clickable."""
+        return Row(
+            controls=[Icon(Icons.LANGUAGE, size=18), Text(name, size=18), Icon(Icons.ARROW_DROP_DOWN, size=18)],
+            spacing=4,
+            tight=True,
+        )
+
     def _build_language_items(self):
         return [
             PopupMenuItem(Text(name, size=20), on_click=self._on_language_click)
@@ -1091,7 +1177,7 @@ class VideodlApp:
     def _on_language_click(self, e):
         lang_name = e.control.content.value
         self._current_language_name = lang_name
-        self.language_button.content = Text(lang_name, size=24)
+        self.language_button.content = self._language_label(lang_name)
         self.language_button.items = self._build_language_items()
         self.tomlconfig.update(CK_LANGUAGE, lang_name)
         self._refresh_labels()
@@ -1169,7 +1255,9 @@ class VideodlApp:
         self._history_close_button.content = gt(GF.error_close)
         self._render_queue()
         self.advanced_section.title = gt(GF.advanced)
-        self.download_button.content = gt(GF.download)
+        for heading, field in self._advanced_headings:
+            heading.value = gt(field)
+        self.download_button.content = gt(GF.download_action)
         self.cancel_button.content = gt(GF.cancel_button)
         self.download_progress_text.value = gt(GF.download)
         self.process_progress_text.value = gt(GF.process)
@@ -1190,6 +1278,7 @@ class VideodlApp:
         self.page.theme_mode = ThemeMode.DARK if dark else ThemeMode.LIGHT
         for control in self.start_controls + self.end_controls:
             control.border_color = None
+        self._apply_status_color()
 
     def _playlist_checkbox_change(self, e):
         playlist: bool = e.control.value
@@ -1482,6 +1571,8 @@ class VideodlApp:
             h += self._height_advanced
         if self.download_progress.visible:
             h += self._height_download
+        if self.download_status_banner.visible:
+            h += self._height_error
         return h
 
     def _resize_window(self):
@@ -1489,7 +1580,8 @@ class VideodlApp:
             return
         h = self._compute_window_height()
         self.page.window.height = h
-        self.page.window.min_height = h
+        # Not the minimum: with Advanced open it is taller than a small screen, and the
+        # page scrolls.
 
     def _advanced_toggle(self, e):
         self._resize_window()
@@ -1904,7 +1996,18 @@ class VideodlApp:
         self.download_status_banner.visible = False
         self.download_status_text.value = message
         self.download_status_text.visible = True
+        self._status_color_name = color
+        self._apply_status_color()
+        self._resize_window()
+
+    def _apply_status_color(self):
+        """Color the status line and the error banner for the current theme."""
+        shades = _STATUS_COLORS_LIGHT if self.page.theme_mode == ThemeMode.LIGHT else _STATUS_COLORS_DARK
+        color = shades.get(self._status_color_name, self._status_color_name)
         self.download_status_text.color = color
+        self._download_error_text.color = color
+        self._download_error_icon.color = color
+        self.download_status_banner.bgcolor = Colors.with_opacity(0.1, color) if color else None
 
     def _show_error(self, report: ErrorReport):
         self._error_report = report
@@ -1912,22 +2015,36 @@ class VideodlApp:
         # the plain status text does. Never both, or it shows twice.
         target = self._download_error_text if report.has_detail else self.download_status_text
         target.value = report.short_message
-        target.color = report.color
+        self._status_color_name = report.color
+        self._apply_status_color()
         self.download_status_banner.visible = report.has_detail
         self.download_status_text.visible = not report.has_detail
         self.login_help_button.visible = report.needs_login and not self._mobile
+        self._resize_window()
 
     def _show_error_dialog(self, e):
         if not self._error_report or not self._error_report.has_detail:
             return
         detail = self._error_report.detail
-        detail_field = TextField(
-            value=detail,
-            read_only=True,
-            multiline=True,
-            min_lines=8,
-            max_lines=15,
-            text_size=12,
+        # One scroll for the whole dialog: the message to read, then the trace to copy.
+        content = Column(
+            controls=[
+                Text(self._error_report.short_message, selectable=True),
+                ft.Container(
+                    content=Text(
+                        detail,
+                        size=12,
+                        font_family="Consolas" if PLATFORM == "Windows" else "monospace",
+                        selectable=True,
+                    ),
+                    bgcolor=Colors.SURFACE_CONTAINER_HIGHEST,
+                    border_radius=8,
+                    padding=10,
+                ),
+            ],
+            spacing=12,
+            scroll=ft.ScrollMode.AUTO,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         )
 
         async def copy_to_clipboard(_e):
@@ -1937,8 +2054,8 @@ class VideodlApp:
             runtime.get_paths().open_folder(str(get_log_dir()))
 
         dialog = ft.AlertDialog(
-            title=Text(self._error_report.short_message),
-            content=ft.Container(content=detail_field, width=550, height=300),
+            title=Text(gt(GF.notify_failed), size=20),
+            content=ft.Container(content=content, width=550, height=300),
             actions=[
                 ft.TextButton(gt(GF.error_copy), on_click=copy_to_clipboard),
                 ft.TextButton(gt(GF.error_open_log), on_click=open_log_folder),
@@ -2281,10 +2398,11 @@ class VideodlApp:
         downloaded: list[DownloadedFile] = []
         last_report: ErrorReport | None = None
         ydl_opts = self._gen_ydl_opts()
+        browser = ydl_opts.get("cookiesfrombrowser", ["chrome"])[0].capitalize()
         try:
-            ydl = await asyncio.to_thread(create_ydl, ydl_opts, status_cb, sys_vars.FF_PATH)
+            ydl, cookie_error = await asyncio.to_thread(_open_ydl, ydl_opts, status_cb)
         except Exception as e:
-            report = build_error_report(e)
+            report = build_error_report(e, browser)
             logger.error(report.short_message)
             self._show_error(report)
             self._notify_end([], report)
@@ -2343,7 +2461,10 @@ class VideodlApp:
                 self._history.add(files, history_options)
                 self._queue.finish(item, files[0].title if len(files) == 1 else "")
             except Exception as e:
-                report = build_error_report(e)
+                report = build_error_report(e, browser)
+                if cookie_error and report.needs_login:
+                    # The login was needed after all: say why it was not there.
+                    report = replace(build_error_report(cookie_error, browser), should_break=False, needs_login=True)
                 logger.error(report.short_message)
                 self._show_error(report)
                 last_report = report
@@ -2488,12 +2609,12 @@ class VideodlApp:
                 controls=[
                     self.download_button,
                     self.cancel_button,
-                    self.download_status_banner,
                     self.download_status_text,
                     self.login_help_button,
                     *([] if self._mobile else [self.open_file_button, self.open_folder_button]),
                 ]
             ),
+            self.download_status_banner,
             self.download_progress,
             self.process_progress,
         ]
@@ -2556,7 +2677,7 @@ class VideodlApp:
     def load_config(self):
         options = self.tomlconfig.config[USER_OPTIONS]
         self._current_language_name = options[CK_LANGUAGE]
-        self.language_button.content = Text(self._current_language_name, size=24)
+        self.language_button.content = self._language_label(self._current_language_name)
         set_current_language(self._current_language_name)
         self._is_dark = options[CK_THEME]
         self._theme_switch.value = self._is_dark

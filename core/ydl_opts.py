@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import os
 from collections.abc import Callable
 from typing import Any
@@ -131,7 +132,10 @@ def build_browser_opts(
         return {}
     if cookies_value.lower() == "chrome":
         if cookies_file and os.path.isfile(cookies_file):
-            return {"cookiesfile": cookies_file}
+            # A copy in memory, not the path: yt-dlp writes its cookies back to the
+            # file it is given, and this one is the user's.
+            with open(cookies_file, encoding="utf-8", errors="replace") as fp:
+                return {"cookiefile": io.StringIO(fp.read())}
         return {}
     return {"cookiesfrombrowser": [cookies_value.lower()]}
 

@@ -141,6 +141,45 @@ class TestLoginHelpOnlyInContext:
         app._show_status("Preparing download...", None)
         assert not app.login_help_button.visible
 
+    def test_the_error_has_its_own_line_and_the_window_makes_room(self, page):
+        from core.error_report import ErrorReport
+
+        app, _ = self._built(page)
+        before = app._compute_window_height()
+        top_level = [c for call in page.add.call_args_list for c in call.args]
+        assert any(c is app.download_status_banner for c in top_level)
+
+        app._show_error(ErrorReport("locked", "trace", "red", True, True))
+        assert page.window.height == before + app._height_error
+
+        app._show_status("Preparing download...", None)
+        assert page.window.height == before
+
+    def test_a_warning_stays_readable_when_the_theme_changes(self, page):
+        from core.error_report import ErrorReport
+
+        app, _ = self._built(page)
+        app._change_attribute_based_on_theme(True)
+        app._show_error(ErrorReport("needs an account", "trace", "yellow", False, True))
+        dark = app._download_error_text.color
+
+        app._change_attribute_based_on_theme(False)
+
+        assert app._download_error_text.color not in (dark, "yellow")
+
+    def test_the_error_dialog_scrolls_and_holds_message_and_trace(self, page):
+        from core.error_report import ErrorReport
+
+        app, _ = self._built(page)
+        app._show_error(ErrorReport("short message", "the trace", "red", False, True))
+        app._show_error_dialog(None)
+
+        dialog = page.show_dialog.call_args.args[0]
+        column = dialog.content.content
+        texts = [c.value for c in _all_controls(column) if isinstance(c, ft.Text)]
+        assert column.scroll == ft.ScrollMode.AUTO
+        assert texts == ["short message", "the trace"]
+
     def test_other_errors_do_not(self, page):
         from core.error_report import ErrorReport
 
@@ -804,3 +843,76 @@ class TestHistory:
         assert app._history.entries == []
         assert app._history_empty_text.visible
         assert not app._history_clear_button.visible
+
+
+class TestUnreadableCookies:
+    """Brave open on Windows failed every download, public videos included."""
+
+    def _create(self, monkeypatch):
+        from unittest.mock import PropertyMock
+
+        import gui.app
+
+        calls = []
+
+        def create(opts, *_a):
+            calls.append(opts)
+            ydl = MagicMock()
+            if "cookiesfrombrowser" in opts:
+                type(ydl).cookiejar = PropertyMock(side_effect=RuntimeError("Could not copy Chrome cookie database"))
+            return ydl
+
+        monkeypatch.setattr(gui.app, "create_ydl", create)
+        return gui.app, calls
+
+    def test_the_download_goes_on_without_them(self, monkeypatch):
+        module, calls = self._create(monkeypatch)
+
+        _ydl, error = module._open_ydl({"verbose": True, "cookiesfrombrowser": ["brave"]}, None)
+
+        assert "Could not copy" in str(error)
+        assert calls[-1] == {"verbose": True}
+
+    def test_readable_cookies_are_kept(self, monkeypatch):
+        module, calls = self._create(monkeypatch)
+
+        _ydl, error = module._open_ydl({"verbose": True}, None)
+
+        assert error is None
+        assert len(calls) == 1
+
+    def test_other_errors_still_surface(self, monkeypatch):
+        import gui.app
+
+        monkeypatch.setattr(gui.app, "create_ydl", MagicMock(side_effect=ValueError("bad option")))
+
+        with pytest.raises(ValueError, match="bad option"):
+            gui.app._open_ydl({"verbose": True}, None)
+
+
+class TestMainWindowLabels:
+    def test_the_button_and_the_advanced_groups_follow_the_language(self, page):
+        import gui.app
+
+        app = VideodlApp(page)
+        names = gui.app.get_available_languages_name()
+        seen = []
+        for name in names[:2]:
+            app._current_language_name = name
+            app._refresh_labels()
+            seen.append([app.download_button.content, *(h.value for h, _ in app._advanced_headings)])
+
+        assert seen[0] == ["Download", "Format", "Login and network", "Links and playlists", "Excerpt"]
+        assert seen[1] == ["Télécharger", "Format", "Connexion et réseau", "Liens et playlists", "Extrait"]
+
+        app._current_language_name = names[0]
+        app._refresh_labels()
+
+    def test_advanced_does_not_force_a_window_taller_than_the_screen(self, page):
+        app = VideodlApp(page)
+        app.advanced_section.expanded = True
+
+        app._resize_window()
+
+        assert page.window.height == app._height_collapsed + app._height_advanced
+        assert page.window.min_height == app._height_collapsed

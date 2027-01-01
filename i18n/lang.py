@@ -103,6 +103,11 @@ class GuiField(enum.Enum):
 
     # Progress window
     download = enum.auto()
+    download_action = enum.auto()
+    advanced_format = enum.auto()
+    advanced_links = enum.auto()
+    advanced_excerpt = enum.auto()
+    advanced_network = enum.auto()
     process = enum.auto()
     ff_remux = enum.auto()
     ff_reencode = enum.auto()
@@ -235,6 +240,32 @@ def get_text(field: GuiField) -> str:
             Language.english: "Download",
             Language.french: "Téléchargement",
             Language.german: "Herunterladen",
+        },
+        # The button, a verb. `download` is the progress bar's label.
+        GuiField.download_action: {
+            Language.english: "Download",
+            Language.french: "Télécharger",
+            Language.german: "Herunterladen",
+        },
+        GuiField.advanced_format: {
+            Language.english: "Format",
+            Language.french: "Format",
+            Language.german: "Format",
+        },
+        GuiField.advanced_links: {
+            Language.english: "Links and playlists",
+            Language.french: "Liens et playlists",
+            Language.german: "Links und Playlists",
+        },
+        GuiField.advanced_excerpt: {
+            Language.english: "Excerpt",
+            Language.french: "Extrait",
+            Language.german: "Ausschnitt",
+        },
+        GuiField.advanced_network: {
+            Language.english: "Login and network",
+            Language.french: "Connexion et réseau",
+            Language.german: "Anmeldung und Netzwerk",
         },
         GuiField.process: {
             Language.english: "Processing",
@@ -693,35 +724,34 @@ def get_text(field: GuiField) -> str:
                 "Wiedergabeliste nicht gefunden, wahrscheinlich privat. Versuchen Sie die Cookies zu setzen"
             ),
         },
+        # {browser}: any Chromium browser. Edge is no way out, it locks and encrypts
+        # its cookies like the others; only Firefox's can be read on Windows.
         GuiField.error_chrome_cookies_locked: {
             Language.english: (
-                "Chrome's cookie database is locked. Chrome is probably still running. "
-                "Close Chrome and retry, or use Firefox/Edge in the Cookies option."
+                "{browser} is locking its cookies, probably because it is open. Close it and retry, "
+                "or set «Login from» to Firefox, or to None if the video needs no login."
             ),
             Language.french: (
-                "La base de cookies Chrome est verrouillée. Chrome est probablement encore ouvert. "
-                "Fermez Chrome et réessayez, ou utilisez Firefox/Edge dans l'option Cookies."
+                "{browser} verrouille ses cookies, sans doute parce qu'il est ouvert. Fermez-le et réessayez, "
+                "ou réglez «Connexion depuis» sur Firefox, ou sur Aucun si la vidéo ne demande pas de compte."
             ),
             Language.german: (
-                "Chromes Cookie-Datenbank ist gesperrt. Chrome läuft wahrscheinlich noch. "
-                "Schließen Sie Chrome und versuchen Sie es erneut, oder nutzen Sie Firefox/Edge."
+                "{browser} sperrt seine Cookies, wahrscheinlich weil er geöffnet ist. Schließen Sie ihn und versuchen "
+                "Sie es erneut, oder stellen Sie «Anmeldung von» auf Firefox, oder auf Keine, wenn kein Konto nötig ist."
             ),
         },
         GuiField.error_chrome_dpapi: {
             Language.english: (
-                "Chrome cookies cannot be read (App-Bound Encryption, Chrome 127+, Windows). "
-                "Install «Get cookies.txt LOCALLY» from the Chrome Web Store, export your cookies, "
-                "then select the file through «Login help»."
+                "{browser} encrypts its cookies, so they cannot be read. "
+                "Set «Login from» to Firefox, or to None if the video needs no login."
             ),
             Language.french: (
-                "Les cookies Chrome ne peuvent pas être lus (App-Bound Encryption, Chrome 127+, Windows). "
-                "Installez «Get cookies.txt LOCALLY» depuis le Chrome Web Store, exportez vos cookies "
-                "puis sélectionnez le fichier via «Aide à la connexion»."
+                "{browser} chiffre ses cookies, ils ne peuvent pas être lus. "
+                "Réglez «Connexion depuis» sur Firefox, ou sur Aucun si la vidéo ne demande pas de compte."
             ),
             Language.german: (
-                "Chrome-Cookies können nicht gelesen werden (App-Bound Encryption, Chrome 127+, Windows). "
-                "Installieren Sie «Get cookies.txt LOCALLY» aus dem Chrome Web Store, exportieren Sie Ihre Cookies "
-                "und wählen Sie die Datei dann über «Anmeldehilfe» aus."
+                "{browser} verschlüsselt seine Cookies, sie können nicht gelesen werden. "
+                "Stellen Sie «Anmeldung von» auf Firefox, oder auf Keine, wenn kein Konto nötig ist."
             ),
         },
         GuiField.error_login_required: {
@@ -786,28 +816,25 @@ def get_text(field: GuiField) -> str:
         },
         GuiField.chrome_cookies_dialog_body: {
             Language.english: (
-                "Chrome 127+ (Windows) encrypts cookies so only Chrome itself can read them.\n\n"
-                "To download videos that require login:\n"
+                "On Windows, Chrome, Brave, Edge and the like lock or encrypt their cookies. Firefox is the simplest choice.\n\n"
+                "To use the login of one of them:\n"
                 "  1. Install «Get cookies.txt LOCALLY» from the Chrome Web Store (link below)\n"
                 "  2. Click the extension icon and choose «Export All Cookies»\n"
-                "  3. Click «Select cookies.txt» below and choose that file\n\n"
-                "Alternative: use Firefox or Edge in «Login from»."
+                "  3. Click «Select cookies.txt» below and choose that file"
             ),
             Language.french: (
-                "Chrome 127+ (Windows) chiffre les cookies de façon à ce que seul Chrome puisse les lire.\n\n"
-                "Pour télécharger des vidéos nécessitant une connexion :\n"
+                "Sous Windows, Chrome, Brave, Edge et les autres verrouillent ou chiffrent leurs cookies. Firefox est le choix le plus simple.\n\n"
+                "Pour utiliser la connexion de l'un d'eux :\n"
                 "  1. Installez «Get cookies.txt LOCALLY» depuis le Chrome Web Store (lien ci-dessous)\n"
                 "  2. Cliquez sur l'icône de l'extension et choisissez «Export All Cookies»\n"
-                "  3. Cliquez sur «Sélectionner cookies.txt» ci-dessous et choisissez ce fichier\n\n"
-                "Alternative : utilisez Firefox ou Edge dans «Connexion depuis»."
+                "  3. Cliquez sur «Sélectionner cookies.txt» ci-dessous et choisissez ce fichier"
             ),
             Language.german: (
-                "Chrome 127+ (Windows) verschlüsselt Cookies so, dass nur Chrome selbst sie lesen kann.\n\n"
-                "Um Videos herunterzuladen, die eine Anmeldung erfordern:\n"
+                "Unter Windows sperren oder verschlüsseln Chrome, Brave, Edge und ähnliche ihre Cookies. Firefox ist die einfachste Wahl.\n\n"
+                "Um die Anmeldung eines dieser Browser zu nutzen:\n"
                 "  1. Installieren Sie «Get cookies.txt LOCALLY» aus dem Chrome Web Store (Link unten)\n"
                 "  2. Klicken Sie auf das Erweiterungssymbol und wählen Sie «Export All Cookies»\n"
-                "  3. Klicken Sie unten auf «cookies.txt auswählen» und wählen Sie diese Datei\n\n"
-                "Alternative: Verwenden Sie Firefox oder Edge in «Anmeldung von»."
+                "  3. Klicken Sie unten auf «cookies.txt auswählen» und wählen Sie diese Datei"
             ),
         },
         GuiField.chrome_cookies_extracting: {

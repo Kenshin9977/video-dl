@@ -427,7 +427,7 @@ class VideodlApp:
             tooltip=gt(GF.song_only_tooltip),
             on_change=self._option_change,
         )
-        # Android only: the desktop app updates itself (tufup).
+        # Android only: the desktop app updates itself (Velopack).
         self.check_updates = Checkbox(
             label=gt(GF.check_updates),
             data=CK_CHECK_UPDATES,

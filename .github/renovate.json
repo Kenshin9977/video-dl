@@ -58,7 +58,7 @@
       "platformAutomerge": true
     },
     {
-      "description": "A major bump gets a human. flet and tufup majors move the GUI and the update channel.",
+      "description": "A major bump gets a human. flet and velopack majors move the GUI and the update channel.",
       "matchUpdateTypes": [
         "major"
       ],

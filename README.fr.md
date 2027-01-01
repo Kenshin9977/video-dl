@@ -17,9 +17,9 @@ Une application de bureau et Android qui pose une fenêtre devant [yt-dlp](https
 |:-------:|:-----:|:-----:|:-------:|
 | [Installeur](https://github.com/Kenshin9977/video-dl/releases/latest/download/video-dl-windows-setup.exe) | [video-dl-macos.dmg](https://github.com/Kenshin9977/video-dl/releases/latest/download/video-dl-macos.dmg) | [video-dl-linux](https://github.com/Kenshin9977/video-dl/releases/latest/download/video-dl-linux) | [video-dl-arm64-v8a.apk](https://github.com/Kenshin9977/video-dl/releases/latest/download/video-dl-arm64-v8a.apk) |
 
-Sous Windows, l'installeur ajoute des raccourcis dans le menu Démarrer et sur le bureau. Si vous préférez ne rien installer, l'[exe portable](https://github.com/Kenshin9977/video-dl/releases/latest/download/video-dl-windows.exe) fonctionne seul.
+Sous Windows, l'installeur ajoute des raccourcis dans le menu Démarrer et sur le bureau. Si vous préférez ne rien installer, la version portable de la [page des versions](https://github.com/Kenshin9977/video-dl/releases/latest) fonctionne seule.
 
-Toutes les [versions](https://github.com/Kenshin9977/video-dl/releases) sont ici. L'application se met à jour toute seule : les nouvelles versions sont téléchargées puis vérifiées sur un canal de mise à jour signé.
+Toutes les [versions](https://github.com/Kenshin9977/video-dl/releases) sont ici. L'application se met à jour toute seule : les nouvelles versions se téléchargent pendant que vous l'utilisez et s'installent à l'ouverture suivante.
 
 ## Ce qu'il lui faut
 
@@ -97,4 +97,4 @@ Ce programme n'envoie rien nulle part, sauf ce que vous lui demandez : récupér
 - [FFmpeg](https://github.com/yt-dlp/FFmpeg-Builds)
 - [aria2](https://aria2.github.io/)
 - [Flet](https://flet.dev/)
-- [tufup](https://github.com/dennisvang/tufup), pour les mises à jour signées
+- [Velopack](https://velopack.io), pour installer et mettre à jour l'application

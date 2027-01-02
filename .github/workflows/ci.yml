@@ -129,7 +129,7 @@ jobs:
       # The release build proves it on the three OSes; this catches it on the pull request.
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 11.0.x
       - name: Prove the app updates itself
         shell: bash
         env:

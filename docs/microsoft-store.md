@@ -54,7 +54,7 @@ is a wizard, so silence is not optional.
 
 **Self-updating is already handled.** Every release builds a second installer,
 `video-dl-windows-store-setup.exe`, which lays down a `STORE_EDITION` marker
-beside the executable. `updater/client.py` sees it and skips the tufup check
+beside the executable. `updater/client.py` sees it and skips the update check
 entirely, so the Store stays the update channel and the binary it certified is
 the one that keeps running. The build workflow installs it and fails if the
 marker is missing, because a missing marker is otherwise invisible.

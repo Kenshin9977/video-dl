@@ -37,7 +37,7 @@ dependencies = [
 [project.optional-dependencies]
 desktop = [
     "flet-desktop==1.1.4",
-    "tufup>=0.10",
+    "velopack==1.2.161",
 ]
 dev = [
     "flet-desktop==1.1.4",
@@ -46,7 +46,7 @@ dev = [
     "pytest",
     "pytest-cov",
     "ruff",
-    "tufup>=0.10",
+    "velopack==1.2.161",
     "ty",
 ]
 # `flet test` and the tests in tests_ui/. flet.testing imports numpy, Pillow and

@@ -22,13 +22,16 @@ jobs:
         include:
           - os: windows-latest
             spec: specs/Windows-video-dl.spec
-            artifact: video-dl-windows.exe
+            app: dist/video-dl
+            name: windows
           - os: ubuntu-22.04
             spec: specs/Linux-video-dl.spec
-            artifact: video-dl-linux
+            app: dist/video-dl
+            name: linux
           - os: macos-latest
             spec: specs/macOS-video-dl.spec
-            artifact: video-dl-macos.dmg
+            app: dist/video-dl.app
+            name: macos
 
     runs-on: ${{ matrix.os }}
 
@@ -48,6 +51,17 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --locked --extra dev
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 9.0.x
+
+      # The packer and the library inside the app are one project: same version.
+      - name: Install Velopack's packer
+        shell: bash
+        run: |
+          version=$(uv run python -c "from importlib.metadata import version; print(version('velopack'))")
+          dotnet tool install vpk --tool-path vpk-tool --version "$version"
 
       - name: Generate macOS icon
         if: runner.os == 'macOS'
@@ -71,17 +85,17 @@ jobs:
         run: uv run pyinstaller ${{ matrix.spec }}
 
       # `--help` exits inside argparse, before the app imports flet, yt_dlp or
-      # tufup, so it cannot catch a missing PyInstaller hiddenimport. `--selftest`
+      # velopack, so it cannot catch a missing PyInstaller hiddenimport. `--selftest`
       # imports them all and exits, without initializing paths (that would try to
       # download ffmpeg on the runner).
       - name: Smoke test (Windows)
         if: runner.os == 'Windows'
         shell: bash
-        run: ./dist/video-dl.exe --selftest
+        run: ./dist/video-dl/video-dl.exe --selftest
 
       - name: Smoke test (Linux)
         if: runner.os == 'Linux'
-        run: ./dist/video-dl --selftest
+        run: ./dist/video-dl/video-dl --selftest
 
       # Python 3.14 (python-build-standalone) builds the stdlib's pyexpat against
       # CPython's vendored expat 2.7.2+, but links it to the system
@@ -136,31 +150,42 @@ jobs:
         if: runner.os == 'macOS'
         run: ./dist/video-dl.app/Contents/MacOS/video-dl --selftest
 
-      - name: Package artifact (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: mv dist/video-dl.exe "${{ matrix.artifact }}"
-
-      - name: Package artifact (Linux)
+      # What the window needs to open on a bare runner, and FUSE for the AppImage.
+      # Without ffmpeg the app opens on a page asking for it instead of its window.
+      - name: Install what the window needs (Linux)
         if: runner.os == 'Linux'
-        shell: bash
-        run: mv dist/video-dl "${{ matrix.artifact }}"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb ffmpeg aria2 libgtk-3-0 libmpv1 libfuse2 \
+            libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libsecret-1-0 libgles2 libegl1 libgl1-mesa-dri
 
-      # Developer ID signing + notarization, the non-App-Store path. It runs before
-      # the DMG is built (the app has to be signed and stapled first) and, like the
-      # Windows signing below, before the artifact is uploaded, so the tufup `sign`
-      # job hashes signed bytes. Skipped, non-fatally, when the cert secret is
-      # absent — a fork still builds green, just unsigned.
+      - name: Install what the window needs (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg aria2
+
+      # 2.5.0 stopped every installed 2.4.4 from opening, and nothing had ever updated
+      # one version to the next before publishing. Now a release that cannot do it, or
+      # that leaves the app closed when the update is damaged, does not go out.
+      - name: Prove the app updates itself
+        shell: bash
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          run=""
+          [ "$RUNNER_OS" = Linux ] && run="xvfb-run -a"
+          $run uv run --with psutil python tools/prove_update.py \
+            --app "${{ matrix.app }}" --vpk "$PWD/vpk-tool/vpk" --work "$RUNNER_TEMP/prove"
+
+      # Developer ID signing, the non-App-Store path. Everything inside the app is signed
+      # here; packing then adds Velopack's updater and seals the app again over it.
+      # Skipped, non-fatally, when the cert secret is absent: a fork still builds green,
+      # just unsigned.
       #
-      # The keychain, notary key and identity set up here persist on the runner for
-      # the DMG-signing step in the same job.
-      - name: Sign and notarize the app (macOS)
+      # The keychain set up here persists on the runner for the later macOS steps.
+      - name: Sign the app (macOS)
         if: runner.os == 'macOS' && env.MACOS_CERT_P12 != ''
         env:
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
-          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
-          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
         run: |
           set -euo pipefail
           APP=dist/video-dl.app
@@ -205,7 +230,7 @@ jobs:
             sign_tree "$work"
             FLET_APP=$(find "$work" -maxdepth 2 -name 'Flet.app' | head -1)
             codesign --force --options runtime --timestamp \
-              --entitlements specs/macos-entitlements.plist --sign "$IDENTITY" "$FLET_APP"
+              --entitlements specs/macos.entitlements --sign "$IDENTITY" "$FLET_APP"
             tar -czf "$FLET_TGZ" -C "$work" $(ls "$work")
           fi
 
@@ -213,29 +238,94 @@ jobs:
           # nor accept them.
           sign_tree "$APP"
           codesign --force --options runtime --timestamp \
-            --entitlements specs/macos-entitlements.plist \
+            --entitlements specs/macos.entitlements \
             --sign "$IDENTITY" "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
+          echo "MACOS_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
 
-          # notarytool wants an archive, not a raw .app. Zip it, submit, then staple
-          # the ticket onto the .app itself so first launch works offline.
-          echo "$MACOS_NOTARY_KEY" | base64 -d > "$RUNNER_TEMP/notary.p8"
-          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/app.zip"
-          NOTARY_KEY="$RUNNER_TEMP/notary.p8" bash tools/notarize.sh "$RUNNER_TEMP/app.zip"
-          xcrun stapler staple "$APP"
+      # The action signs on a remote host over SSH (the key never touches CI) and then
+      # refuses to continue unless Windows itself reports the result as Valid and
+      # timestamped. Skipped, non-fatally, when the secrets are absent: a fork still
+      # builds green, just unsigned. It leaves the key set up for the packing below.
+      - name: Sign the app (Windows)
+        if: runner.os == 'Windows' && env.SIGN_SSH_HOST != ''
+        uses: Kenshin9977/Discord-Overlay/.github/actions/sign-windows@sign-windows-v1
+        with:
+          files: dist/video-dl/video-dl.exe
+          ssh-host: ${{ secrets.SIGN_SSH_HOST }}
+          ssh-key: ${{ secrets.SIGN_SSH_KEY }}
+          known-hosts: ${{ secrets.SIGN_SSH_KNOWN_HOSTS }}
 
-      - name: Package artifact (macOS)
-        if: runner.os == 'macOS'
+      # Packing adds three executables of Velopack's (the updater, a launcher and the
+      # installer), which only exist while it runs: it calls the signer itself.
+      - name: Fetch the signer (Windows)
+        if: runner.os == 'Windows' && env.SIGN_SSH_HOST != ''
+        uses: actions/checkout@v7
+        with:
+          repository: Kenshin9977/Discord-Overlay
+          ref: sign-windows-v1
+          path: signer
+          sparse-checkout: build
+
+      - name: Pack
+        shell: bash
         run: |
-          hdiutil create -volname "video-dl" \
-            -srcfolder dist/video-dl.app \
-            -ov -format UDZO \
-            "${{ matrix.artifact }}"
+          set -euo pipefail
+          options=()
+          # The previous release, to publish a small update from it. Only for a tag: a dry
+          # run may build a version already published, which Velopack refuses to pack.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then options+=(--delta-from-latest); fi
+          if [ "$RUNNER_OS" = Windows ] && [ -n "${SIGN_SSH_KEY_FILE:-}" ]; then
+            # Single quotes around {{file}}: vpk quotes the path already, and bash would eat
+            # the backslashes inside double quotes. What is in _internal was never signed by
+            # us, and video-dl.exe already is.
+            options+=(--signTemplate "bash ./signer/build/sign-remote.sh '{{file}}'" --signParallel 1)
+            options+=(--signExclude '_internal|video-dl\.exe$')
+          fi
+          if [ -n "${MACOS_IDENTITY:-}" ]; then
+            options+=(--signAppIdentity "$MACOS_IDENTITY" --signDisableDeep)
+            options+=(--signEntitlements specs/macos.entitlements)
+            options+=(--keychain "$RUNNER_TEMP/signing.keychain-db")
+          fi
+          # The odd expansion is for macOS, whose bash 3.2 calls an empty array unbound.
+          uv run python tools/pack_release.py --app "${{ matrix.app }}" --vpk "$PWD/vpk-tool/vpk" \
+            --out release ${options[@]+"${options[@]}"}
+
+      - name: Smoke test the packed app (Linux)
+        if: runner.os == 'Linux'
+        run: ./release/video-dl-linux --selftest
+
+      # The app from the package, so what is notarized is what installed copies receive.
+      # They get it without the stapled ticket, which only matters to a file a browser
+      # downloaded: the updater's files carry no quarantine mark.
+      - name: Notarize the packed app (macOS)
+        if: runner.os == 'macOS'
+        env:
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          mv release/video-dl-macos-app.zip "$RUNNER_TEMP/app.zip"
+          mkdir packed-app
+          ditto -x -k "$RUNNER_TEMP/app.zip" packed-app
+          APP=packed-app/video-dl.app
+          "$APP/Contents/MacOS/video-dl" --selftest
+          if [ -n "${MACOS_IDENTITY:-}" ]; then
+            codesign --verify --deep --strict --verbose=2 "$APP"
+            echo "$MACOS_NOTARY_KEY" | base64 -d > "$RUNNER_TEMP/notary.p8"
+            NOTARY_KEY="$RUNNER_TEMP/notary.p8" bash tools/notarize.sh "$RUNNER_TEMP/app.zip"
+            xcrun stapler staple "$APP"
+            spctl --assess --type exec -vv "$APP"
+          fi
+
+      - name: Build the DMG (macOS)
+        if: runner.os == 'macOS'
+        run: hdiutil create -volname "video-dl" -srcfolder packed-app/video-dl.app -ov -format UDZO release/video-dl-macos.dmg
 
       # Sign, notarize and staple the DMG too: the .app inside is already stapled,
       # but stapling the DMG means the download the user actually double-clicks
-      # passes Gatekeeper offline as well. Reuses the keychain and notary key the
-      # app-signing step left on the runner.
+      # passes Gatekeeper offline as well.
       - name: Sign and notarize the DMG (macOS)
         if: runner.os == 'macOS' && env.MACOS_CERT_P12 != ''
         env:
@@ -243,49 +333,116 @@ jobs:
           MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
         run: |
           set -euo pipefail
-          DMG="${{ matrix.artifact }}"
-          IDENTITY=$(security find-identity -v -p codesigning "$RUNNER_TEMP/signing.keychain-db" \
-            | awk '/Developer ID Application/{print $2; exit}')
-          codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+          DMG=release/video-dl-macos.dmg
+          codesign --force --timestamp --sign "$MACOS_IDENTITY" "$DMG"
           NOTARY_KEY="$RUNNER_TEMP/notary.p8" bash tools/notarize.sh "$DMG"
           xcrun stapler staple "$DMG"
-          # Gatekeeper's own verdict, or the release does not go out. --deep for the
-          # app is deprecated, but for a DMG spctl assesses the mounted contents.
+          # Gatekeeper's own verdict, or the release does not go out.
           spctl --assess --type open --context context:primary-signature -vv "$DMG"
 
-      # Authenticode-sign here, inside the build job, BEFORE the artifact is
-      # uploaded — the `sign` job below hashes these artifacts into the tufup
-      # metadata, so signing afterwards would leave the update channel pointing at
-      # the unsigned bytes. Signing changes the file, so it has to come first.
-      #
-      # The action signs on a remote host over SSH (the key never touches CI) and
-      # then refuses to continue unless Windows itself reports the result as Valid
-      # and timestamped. Skipped, non-fatally, when the secrets are absent — a fork
-      # still builds green, just unsigned.
-      - name: Sign the Windows binary
-        if: runner.os == 'Windows' && env.SIGN_SSH_HOST != ''
-        uses: Kenshin9977/Discord-Overlay/.github/actions/sign-windows@sign-windows-v1
-        with:
-          files: ${{ matrix.artifact }}
-          ssh-host: ${{ secrets.SIGN_SSH_HOST }}
-          ssh-key: ${{ secrets.SIGN_SSH_KEY }}
-          known-hosts: ${{ secrets.SIGN_SSH_KNOWN_HOSTS }}
+      # WinGet runs the installer unattended, so it has to be silent. Velopack's also
+      # launches the app with arguments of its own, which the app must answer by exiting:
+      # one that ignores them opens its window in the middle of a silent install. And an
+      # uninstall deletes the whole install folder, which must not be the one holding the
+      # user's ffmpeg and cookies.
+      - name: Prove the installer installs and uninstalls silently
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:LOCALAPPDATA 'Kenshin9977.video-dl'
+          $data = Join-Path $env:LOCALAPPDATA 'video-dl'
+          New-Item -ItemType Directory -Force $data | Out-Null
+          Set-Content (Join-Path $data 'kept.txt') 'user data'
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}
+          $setup = Start-Process .\release\video-dl-windows-setup.exe -ArgumentList '--silent' -PassThru -Wait
+          if ($setup.ExitCode -ne 0) { Write-Error "Silent install exited $($setup.ExitCode)."; exit 1 }
+          $exe = Join-Path $install 'current\video-dl.exe'
+          if (-not (Test-Path $exe)) { Write-Error 'Silent install produced no installation.'; exit 1 }
+          Start-Sleep -Seconds 3
+          if (Get-Process video-dl -ErrorAction SilentlyContinue) {
+            Write-Error 'The app started during a silent install.'; exit 1
+          }
 
-      # A bare portable exe leaves a non-technical user with a file in Downloads and
-      # no shortcut, not knowing how to launch it. The installer gives them a Start
-      # Menu and desktop entry. It is a first-run convenience only: it installs to a
-      # per-user location tufup can write to, and updates still happen in place, so
-      # the installer is never part of the tufup update channel.
-      #
-      # It wraps the already-signed portable exe, so this must run after signing.
-      # root.json is installed next to the exe because the onefile build keeps it
-      # inside the archive, where the updater cannot find it to bootstrap trust.
-      - name: Build the Windows installer
+          # Every executable a user ends up with, as Windows sees it.
+          if ($env:SIGN_SSH_KEY_FILE) {
+            $files = @((Resolve-Path .\release\video-dl-windows-setup.exe).Path, $exe) +
+                     @(Get-ChildItem $install -Filter *.exe | ForEach-Object FullName)
+            foreach ($file in $files) {
+              $s = Get-AuthenticodeSignature $file
+              Write-Output "$($s.Status) $file"
+              if ($s.Status -ne 'Valid' -or -not $s.TimeStamperCertificate) {
+                Write-Error "$file is not validly signed and timestamped."; exit 1
+              }
+            }
+          }
+
+          # WinGet recognises an installed copy by this entry.
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kenshin9977.video-dl'
+          if (-not (Test-Path $key)) { Write-Error 'No uninstall entry matching the WinGet manifest.'; exit 1 }
+
+          $removal = Start-Process (Join-Path $install 'Update.exe') -ArgumentList '--uninstall', '--silent' -PassThru -Wait
+          if ($removal.ExitCode -ne 0) { Write-Error "Silent uninstall exited $($removal.ExitCode)."; exit 1 }
+          Start-Sleep -Seconds 8
+          if (Test-Path $exe) { Write-Error 'The uninstall left the app behind.'; exit 1 }
+          if (-not (Test-Path (Join-Path $data 'kept.txt'))) { Write-Error 'The uninstall deleted user data.'; exit 1 }
+          Write-Output 'Installs silently and uninstalls cleanly.'
+
+      # The installer up to 2.5.0 was another one, which Velopack's knows nothing about.
+      # With the real 2.5.0: the new app removes it, keeps the user's data, and keeps its
+      # own shortcuts, which the old uninstaller deletes because they share a name.
+      - name: Prove the new install replaces the old one
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.5.0 --pattern video-dl-windows-setup.exe --dir old
+          $old = Join-Path $env:LOCALAPPDATA 'Programs\video-dl'
+          $new = Join-Path $env:LOCALAPPDATA 'Kenshin9977.video-dl'
+          $kept = (Join-Path $env:LOCALAPPDATA 'video-dl\kept.txt'), (Join-Path $env:APPDATA 'video-dl\kept.txt')
+          foreach ($file in $kept) { New-Item -Force $file -Value 'user data' | Out-Null }
+
+          Start-Process .\old\video-dl-windows-setup.exe -Wait `
+            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=desktopicon'
+          if (-not (Test-Path "$old\video-dl.exe")) { Write-Error 'The old version did not install.'; exit 1 }
+          Start-Process .\release\video-dl-windows-setup.exe -ArgumentList '--silent' -Wait
+
+          function Wait-App([scriptblock]$done) {
+            $app = Start-Process "$new\current\video-dl.exe" -ArgumentList '--debug' -PassThru
+            for ($i = 0; $i -lt 90 -and -not (& $done); $i++) { Start-Sleep 1 }
+            Start-Sleep 3
+            taskkill /T /F /PID $app.Id | Out-Null
+            $global:LASTEXITCODE = 0
+          }
+          $log = Join-Path $HOME '.videodl\logs\videodl.log'
+
+          # A video the user keeps in the old folder: its uninstaller would delete it.
+          Set-Content "$old\holiday.mp4" 'video'
+          Wait-App { (Test-Path $log) -and (Select-String -Quiet 'left alone' $log) }
+          if (-not (Test-Path "$old\holiday.mp4")) { Get-Content $log; Write-Error 'Deleted a file of the user.'; exit 1 }
+          if (-not (Select-String -Quiet 'left alone' $log)) { Get-Content $log; Write-Error 'Never looked at the old install.'; exit 1 }
+          Remove-Item "$old\holiday.mp4"
+
+          Wait-App { Select-String -Quiet 'Previous install removed' $log }
+          Get-Content $log
+          if (Test-Path $old) { Write-Error 'The old version is still there.'; exit 1 }
+          foreach ($file in $kept) { if (-not (Test-Path $file)) { Write-Error "Deleted $file."; exit 1 } }
+          $shell = New-Object -ComObject WScript.Shell
+          foreach ($folder in 'Desktop', 'Programs') {
+            $link = Join-Path ([Environment]::GetFolderPath($folder)) 'video-dl.lnk'
+            if (-not (Test-Path $link)) { Write-Error "No shortcut left in $folder."; exit 1 }
+            $target = $shell.CreateShortcut($link).TargetPath
+            Write-Output "$folder -> $target"
+            if (-not $target.StartsWith($new)) { Write-Error "The shortcut in $folder opens $target."; exit 1 }
+          }
+          Start-Process "$new\Update.exe" -ArgumentList '--uninstall', '--silent' -Wait
+          Start-Sleep 8
+          Write-Output 'The new install replaced the old one.'
+
+      # The store edition: same app, plus a marker beside it that turns self-updating
+      # off. A store certifies one binary and delivers its own updates, so an app that
+      # replaces itself afterwards is running code the store never reviewed.
+      - name: Build the store installer
         if: runner.os == 'Windows'
         shell: bash
         run: |
@@ -295,8 +452,9 @@ jobs:
           # drops it.
           [ -f "$iscc" ] || choco install innosetup --no-progress -y
           mkdir -p installer_build
-          cp "${{ matrix.artifact }}" installer_build/video-dl.exe
-          cp root.json icon.ico installer_build/
+          cp -r dist/video-dl installer_build/app
+          touch installer_build/app/STORE_EDITION
+          cp icon.ico installer_build/
           version=$(python -c "import version; print(version.__version__)")
           # MSYS_NO_PATHCONV stops Git-bash rewriting the /D... options and the C:/
           # path into POSIX paths; without it ISCC sees "//DSourceDir=..." and rejects
@@ -305,52 +463,7 @@ jobs:
             "/DAppVersion=$version" \
             "/DSourceDir=$(pwd -W)/installer_build" \
             installer/video-dl.iss
-          mv installer_build/video-dl-windows-setup.exe .
-
-          # The store edition: same binary, plus a marker beside it that turns
-          # self-updating off. A store certifies one binary and delivers its own
-          # updates, so an app that replaces itself afterwards is running code
-          # the store never reviewed.
-          touch installer_build/STORE_EDITION
-          MSYS_NO_PATHCONV=1 "$iscc" \
-            "/DAppVersion=$version" \
-            "/DStoreEdition=1" \
-            "/DSourceDir=$(pwd -W)/installer_build" \
-            installer/video-dl.iss
-          mv installer_build/video-dl-windows-store-setup.exe .
-
-      # The Microsoft Store runs the installer unattended, and an installer that
-      # opens a window fails certification. WinGet needs the same thing. Inno's
-      # default is a wizard, so silence is a flag rather than a given, and this
-      # proves the flag still does what the manifests claim.
-      #
-      # /VERYSILENT rather than /SILENT: the latter still shows a progress
-      # window, which is a UI as far as certification is concerned.
-      - name: Prove the installer installs and uninstalls silently
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $install = Join-Path $env:LOCALAPPDATA 'Programs\video-dl'
-
-          $setup = Start-Process .\video-dl-windows-setup.exe `
-            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
-          if ($setup.ExitCode -ne 0) { Write-Error "Silent install exited $($setup.ExitCode)."; exit 1 }
-          if (-not (Test-Path $install)) { Write-Error 'Silent install produced no installation.'; exit 1 }
-
-          # The Store also matches on the uninstall entry, which is where the
-          # ProductCode in the WinGet manifest comes from. A mismatch there means
-          # `winget upgrade` never sees its own installs.
-          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
-                   Where-Object { $_.PSChildName -like '*video-dl*_is1' }
-          if (-not $entry) { Write-Error 'No uninstall entry matching the manifest ProductCode.'; exit 1 }
-          Write-Output "Uninstall key: $($entry.PSChildName)"
-
-          $uninstaller = Join-Path $install 'unins000.exe'
-          $removal = Start-Process $uninstaller -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
-          if ($removal.ExitCode -ne 0) { Write-Error "Silent uninstall exited $($removal.ExitCode)."; exit 1 }
-
-          Start-Sleep -Seconds 5
-          Write-Output 'Installs silently and uninstalls cleanly.'
+          mv installer_build/video-dl-windows-store-setup.exe release/
 
       # The store edition must install the marker that turns self-updating off.
       # Without it the Store would distribute a binary that replaces itself with
@@ -362,7 +475,7 @@ jobs:
         run: |
           $install = Join-Path $env:LOCALAPPDATA 'Programs\video-dl'
 
-          $setup = Start-Process .\video-dl-windows-store-setup.exe `
+          $setup = Start-Process .\release\video-dl-windows-store-setup.exe `
             -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
           if ($setup.ExitCode -ne 0) { Write-Error "Store install exited $($setup.ExitCode)."; exit 1 }
 
@@ -378,30 +491,20 @@ jobs:
           Start-Sleep -Seconds 5
           Write-Output 'Store edition installs silently with self-updating off.'
 
-      - name: Sign the Windows installer
+      - name: Sign the store installer
         if: runner.os == 'Windows' && env.SIGN_SSH_HOST != ''
         uses: Kenshin9977/Discord-Overlay/.github/actions/sign-windows@sign-windows-v1
         with:
-          files: |
-            video-dl-windows-setup.exe
-            video-dl-windows-store-setup.exe
+          files: release/video-dl-windows-store-setup.exe
           ssh-host: ${{ secrets.SIGN_SSH_HOST }}
           ssh-key: ${{ secrets.SIGN_SSH_KEY }}
           known-hosts: ${{ secrets.SIGN_SSH_KNOWN_HOSTS }}
 
-      - name: Upload the installer
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
-          name: video-dl-windows-setup.exe
-          path: video-dl-windows-setup.exe
-
-      - name: Upload the store installer
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v7
-        with:
-          name: video-dl-windows-store-setup.exe
-          path: video-dl-windows-store-setup.exe
+          name: release-${{ matrix.name }}
+          path: release/
+          if-no-files-found: error
 
   android:
     runs-on: ubuntu-latest
@@ -741,9 +844,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p binaries
-          for binary in video-dl-windows.exe video-dl-windows-setup.exe video-dl-windows-store-setup.exe video-dl-linux video-dl-macos.dmg video-dl-arm64-v8a.apk; do
+          for binary in video-dl-windows-setup.exe video-dl-windows-portable.zip video-dl-windows-store-setup.exe \
+            video-dl-linux video-dl-macos.dmg video-dl-arm64-v8a.apk \
+            releases.win.json releases.osx.json releases.linux.json; do
             mv "artifacts/$binary" binaries/
           done
+          # What installed copies update from: one full package per OS, named by its feed.
+          mv artifacts/*.nupkg binaries/
+          [ "$(ls binaries/*-full.nupkg | wc -l)" -eq 3 ]
           echo "=== Binaries ===" && ls -la binaries/
 
       # Hashed from the exact bytes about to be uploaded, rather than downstream
@@ -756,17 +864,16 @@ jobs:
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
 
           setup=$(sha256sum binaries/video-dl-windows-setup.exe | cut -d' ' -f1 | tr 'a-f' 'A-F')
-          portable=$(sha256sum binaries/video-dl-windows.exe | cut -d' ' -f1 | tr 'a-f' 'A-F')
+          portable=$(sha256sum binaries/video-dl-windows-portable.zip | cut -d' ' -f1 | tr 'a-f' 'A-F')
           store=$(sha256sum binaries/video-dl-windows-store-setup.exe | cut -d' ' -f1 | tr 'a-f' 'A-F')
 
-          # WinGet and Chocolatey take the self-updating build: their users
-          # expect the app to behave as it does when downloaded directly. Only
-          # a store gets the one with updating switched off.
+          # WinGet takes the self-updating build. Chocolatey takes the portable one and
+          # switches updating off, since it installs where the app cannot write.
           {
             echo "version=$version"
             echo "setup_url=$base/video-dl-windows-setup.exe"
             echo "setup_sha256=$setup"
-            echo "portable_url=$base/video-dl-windows.exe"
+            echo "portable_url=$base/video-dl-windows-portable.zip"
             echo "portable_sha256=$portable"
             echo "store_url=$base/video-dl-windows-store-setup.exe"
             echo "store_sha256=$store"
@@ -783,7 +890,9 @@ jobs:
             |:-------:|:-----:|:-----:|:---------------:|
             | [Installer](https://github.com/Kenshin9977/video-dl/releases/download/${{ github.ref_name }}/video-dl-windows-setup.exe) | [video-dl-macos.dmg](https://github.com/Kenshin9977/video-dl/releases/download/${{ github.ref_name }}/video-dl-macos.dmg) | [video-dl-linux](https://github.com/Kenshin9977/video-dl/releases/download/${{ github.ref_name }}/video-dl-linux) | [video-dl-arm64-v8a.apk](https://github.com/Kenshin9977/video-dl/releases/download/${{ github.ref_name }}/video-dl-arm64-v8a.apk) |
 
-            On Windows the installer creates Start Menu and desktop shortcuts. The [portable exe](https://github.com/Kenshin9977/video-dl/releases/download/${{ github.ref_name }}/video-dl-windows.exe) is also available for those who prefer it.
+            On Windows the installer creates Start Menu and desktop shortcuts. The [portable version](https://github.com/Kenshin9977/video-dl/releases/download/${{ github.ref_name }}/video-dl-windows-portable.zip) is also available for those who prefer it: unzip it and run `video-dl.exe`.
+
+            The `.nupkg` and `releases.*.json` files are what the app updates itself from. You can ignore them.
 
   # A failed release is silent: auto-release already pushed the tag, so nothing
   # retries and nothing turns red where anyone looks. v2.3.10 sat unreleased for 17
@@ -809,11 +918,11 @@ jobs:
   # expired token cannot fail a release that is already built, signed and
   # published.
   #
-  # The two channels get different artifacts on purpose. installer/video-dl.iss
-  # sets PrivilegesRequired=lowest and installs into {localappdata}; Chocolatey
+  # The two channels get different artifacts on purpose. The installer puts the
+  # app in the profile of whoever runs it; Chocolatey
   # runs elevated, so the installer there would land in the administrator's
   # profile and be invisible to whoever typed the command. WinGet can declare
-  # user scope and gets the installer; Chocolatey gets the portable exe,
+  # user scope and gets the installer; Chocolatey gets the portable zip,
   # machine-wide, and owns the updates.
   chocolatey:
     name: Publish to Chocolatey
@@ -845,7 +954,7 @@ jobs:
           URL: ${{ needs.release.outputs.portable_url }}
           SHA: ${{ needs.release.outputs.portable_sha256 }}
         run: |
-          $tmp = Join-Path $env:RUNNER_TEMP 'probe.exe'
+          $tmp = Join-Path $env:RUNNER_TEMP 'probe.zip'
           Invoke-WebRequest -Uri $env:URL -OutFile $tmp
           $actual = (Get-FileHash $tmp -Algorithm SHA256).Hash
           if ($actual -ne $env:SHA) {

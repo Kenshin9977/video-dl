@@ -21,7 +21,6 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=[
-        (os.path.join(ROOTDIR, 'root.json'), '.'),
         (os.path.join(ROOTDIR, 'icon.icns'), '.'),
         (os.path.join(ROOTDIR, 'assets'), 'assets'),
     ] + flet_data + flet_desktop_data,

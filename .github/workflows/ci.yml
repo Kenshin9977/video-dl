@@ -124,4 +124,18 @@ jobs:
         run: uv run pyinstaller specs/Windows-video-dl.spec
       - name: Smoke test the frozen binary
         shell: bash
-        run: ./dist/video-dl.exe --selftest
+        run: ./dist/video-dl/video-dl.exe --selftest
+
+      # The release build proves it on the three OSes; this catches it on the pull request.
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 9.0.x
+      - name: Prove the app updates itself
+        shell: bash
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          version=$(uv run python -c "from importlib.metadata import version; print(version('velopack'))")
+          dotnet tool install vpk --tool-path vpk-tool --version "$version"
+          uv run --with psutil python tools/prove_update.py \
+            --app dist/video-dl --vpk "$PWD/vpk-tool/vpk" --work "$RUNNER_TEMP/prove"

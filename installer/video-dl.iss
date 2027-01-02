@@ -1,8 +1,7 @@
-; Windows installer for video-dl, built with Inno Setup.
+; The Microsoft Store's installer for video-dl, built with Inno Setup. Everyone else
+; gets Velopack's (tools/pack_release.py), which is what makes the app update itself.
 ;
-; Per-user install, no administrator rights. It goes to %LOCALAPPDATA%\Programs so
-; the app can update itself in place: tufup rewrites the exe where it sits, and a
-; Program Files install would need elevation it does not have.
+; Per-user install, no administrator rights.
 ;
 ; AppVersion and SourceDir are passed on the command line by the build workflow
 ; (iscc /DAppVersion=... /DSourceDir=...), so the version has one source, version.py.
@@ -33,22 +32,12 @@ DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir={#SourceDir}
-; Two installers from one script. The store edition drops a marker beside the
-; exe that turns self-updating off, because a store certifies one binary and
-; delivers its own updates. Same AppId on purpose: they are the same app, so
-; moving between them upgrades in place rather than stacking a second copy.
-#ifdef StoreEdition
 OutputBaseFilename=video-dl-windows-store-setup
-#else
-OutputBaseFilename=video-dl-windows-setup
-#endif
 SetupIconFile={#SourceDir}\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-; The bundled exe is already Authenticode-signed and is ~75 MB, so re-verifying it
-; on every launch of the installer buys nothing.
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
@@ -60,15 +49,13 @@ Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "{#SourceDir}\video-dl.exe"; DestDir: "{app}"; Flags: ignoreversion
-; root.json is the trust anchor for the auto-updater. In the onefile exe it lives
-; inside the archive, but the updater looks for it next to the exe, so it has to be
-; installed alongside or the update channel never bootstraps.
-Source: "{#SourceDir}\root.json"; DestDir: "{app}"; Flags: ignoreversion
-#ifdef StoreEdition
-; Read by updater/client.py. Its presence, not its contents, is the signal.
-Source: "{#SourceDir}\STORE_EDITION"; DestDir: "{app}"; Flags: ignoreversion
-#endif
+; The app folder, with the STORE_EDITION marker that turns self-updating off. Its
+; presence, not its contents, is the signal (updater/client.py).
+Source: "{#SourceDir}\app\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+
+[InstallDelete]
+; Libraries of the previous version that this one may no longer have.
+Type: filesandordirs; Name: "{app}\_internal"
 
 [Icons]
 ; Directly under Programs, not in a one-app subfolder, so the Start Menu shows a
@@ -80,6 +67,5 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; tufup writes updated binaries and its metadata cache next to the exe as the app
-; runs, so an uninstall must clear the whole install dir, not just what was laid down.
+; Whatever earlier versions left beside the app.
 Type: filesandordirs; Name: "{app}"

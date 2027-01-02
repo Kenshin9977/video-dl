@@ -1,6 +1,6 @@
 """Tell Android users when a newer release exists.
 
-The desktop app updates itself (tufup, updater/client.py). An Android app cannot
+The desktop app updates itself (Velopack, updater/client.py). An Android app cannot
 replace its own APK, and ours is installed from GitHub releases, with no store to
 announce new versions, so Android users stayed on whatever they first installed
 until someone told them otherwise. This only asks GitHub for the latest release

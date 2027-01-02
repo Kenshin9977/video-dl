@@ -16,7 +16,6 @@ a = Analysis(
     [os.path.join(ROOTDIR, 'main.py')],
     pathex=[],
     datas=[
-        (os.path.join(ROOTDIR, 'root.json'), '.'),
         (os.path.join(ROOTDIR, 'icon.ico'), '.'),
         (os.path.join(ROOTDIR, 'assets'), 'assets'),
     ] + flet_data + flet_desktop_data,
@@ -51,17 +50,13 @@ pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.zipfiles,
-    a.datas,
     [],
+    exclude_binaries=True,
     name='video-dl.exe',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    upx_exclude=[],
-    runtime_tmpdir=None,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -69,4 +64,16 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=os.path.join(ROOTDIR, 'icon.ico'),
+)
+
+# A folder, not one file: Velopack packs and replaces the whole folder.
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.zipfiles,
+    a.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name='video-dl',
 )

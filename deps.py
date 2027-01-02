@@ -14,7 +14,7 @@ Keep this module free of imports at module level: the workflows run it with a ba
 python, before any dependency is installed.
 
 Deliberately not pinned here:
-  yt-dlp, flet, tufup   pyproject.toml + uv.lock
+  yt-dlp, flet, velopackpyproject.toml + uv.lock
   yt-dlp-ejs            comes with yt-dlp; the solver lib version is read back out
                         of the installed package, so it cannot disagree with it
   QuickJS on desktop    resolved from bellard.org at first run, not at build time

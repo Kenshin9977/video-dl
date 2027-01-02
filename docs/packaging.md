@@ -3,15 +3,15 @@
 The two channels get different artifacts, and the reason is worth knowing before
 you change either.
 
-`installer/video-dl.iss` sets `PrivilegesRequired=lowest` and installs into
-`{localappdata}\Programs`. Chocolatey runs **elevated**. Put those together and
-`choco install` would install into the administrator's profile, where the person
-who typed the command cannot see it.
+The installer puts the app in the profile of whoever runs it, where it can update
+itself. Chocolatey runs **elevated**. Put those together and `choco install` would
+install into the administrator's profile, where the person who typed the command
+cannot see it.
 
 | | Artifact | Scope | Who updates it |
 | --- | --- | --- | --- |
-| WinGet | `video-dl-windows-setup.exe` | user, declared in the manifest | tufup, in the app |
-| Chocolatey | `video-dl-windows.exe` | machine | `choco upgrade` |
+| WinGet | `video-dl-windows-setup.exe` | user, declared in the manifest | Velopack, in the app |
+| Chocolatey | `video-dl-windows-portable.zip` | machine | `choco upgrade` |
 
 ---
 
@@ -95,7 +95,7 @@ Substitute the placeholders in `chocolateyinstall.ps1` first.
    winget install --manifest packaging\winget
    ```
 
-   The second command is the one that matters. It proves the Inno silent switches
+   The second command is the one that matters. It proves the silent switches
    and the `ProductCode` are right, which is what a first PR usually bounces on.
 
 4. Copy them into your fork under
@@ -103,12 +103,11 @@ Substitute the placeholders in `chocolateyinstall.ps1` first.
 
 ### The ProductCode
 
-`{6F3A2C41-8B7D-4E29-9C15-video-dl-0001}_is1`, from the `AppId` in
-`video-dl.iss` plus the `_is1` suffix Inno appends. It is how WinGet recognises
-an existing install.
+`Kenshin9977.video-dl`, the package id in `tools/pack_release.py`. It is how WinGet
+recognises an existing install.
 
-**If you ever change `AppId` in the .iss, this must change with it**, or WinGet
-will stop seeing installs it made and start offering the package as new.
+**Never change the package id.** WinGet would stop seeing installs it made, and, worse,
+installed copies would stop finding their updates.
 
 ### Every release after that
 
@@ -118,6 +117,6 @@ needs to.
 
 ### One thing to watch
 
-tufup updates the app in place, so WinGet may offer an upgrade to a version
+Velopack updates the app in place, so WinGet may offer an upgrade to a version
 already running. Normal for self-updating apps, and why the `ProductCode` is
 declared.

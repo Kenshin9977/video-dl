@@ -54,7 +54,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 11.0.x
 
       # The packer and the library inside the app are one project: same version.
       - name: Install Velopack's packer
